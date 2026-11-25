@@ -144,8 +144,9 @@ void MeasurementBuffer::BufferROSCloud(const sensor_msgs::PointCloud2& cloud)
     local_pose.header.frame_id = origin_frame;
 
     geometry_msgs::PoseStamped global_pose;
-    _buffer.canTransform(_global_frame, local_pose.header.frame_id,
-                         local_pose.header.stamp, ros::Duration(0.5));
+    // No TF wait: callers queue a cloud only once its transform existed, so a
+    // failure means that data is gone (aged out of the TF cache or cleared on
+    // a time jump). Waiting can't bring it back; it only stalls the queue.
     _buffer.transform(local_pose, global_pose, _global_frame);
 
     _observation_list.front()._origin.x = global_pose.pose.position.x;

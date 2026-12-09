@@ -81,6 +81,8 @@ cc_binary(
     name = "libspatio_temporal_voxel_layer.so",
     srcs = [
         "src/class_map_builder.cpp",
+        "src/dynamic_object_boxes.cpp",
+        "src/dynamic_object_tracker.cpp",
         "src/dynamic_obstacle_tracker.cpp",
         "src/filter_factory.cpp",
         "src/frustum_factory.cpp",
@@ -264,6 +266,24 @@ cc_ros_test(
 )
 
 cc_ros_test(
+    name = "test_dynamic_object_tracker",
+    size = "small",
+    srcs = ["test/test_dynamic_object_tracker.cpp"],
+    launch_file = "test/test_dynamic_object_tracker.test",
+    deps = [
+        ":spatio_temporal_voxel_layer_plugin",
+        "//bear_msgs:cc_bear_msgs",
+        "//third_party/ros:cc_visualization_msgs",
+        "//third_party/ros:roscpp",
+        "@eigen",
+        "@gtests//:gtest",
+        "@openvdb",
+        "@ros_geometry2//:tf2",
+        "@ros_geometry2//:tf2_geometry_msgs",
+    ],
+)
+
+cc_ros_test(
     name = "test_circle_frustum",
     size = "small",
     srcs = ["test/test_circle_frustum.cpp"],
@@ -439,6 +459,7 @@ cc_ros_test(
         ":test_utils",
         "//ROS/external/navigation/costmap_2d",
         "//bear_msgs:cc_bear_msgs",
+        "//third_party/ros:cc_visualization_msgs",
         "//third_party/ros:roscpp",
         "@gtests//:gtest",
         "@ros_comm_msgs//:cc_std_srvs",

@@ -251,7 +251,9 @@ void SpatioTemporalVoxelGrid::ClearFrustums(
     const std::vector<observation::MeasurementReading>& clearing_readings,
     std::unordered_set<occupany_cell>& cleared_cells,
     std::vector<DynamicObstacleReading>& dynamic_obstacle_readings,
-    std::vector<RobotMotionReading>& robot_motion_readings)
+    std::vector<RobotMotionReading>& robot_motion_readings,
+    std::vector<std::unique_ptr<geometry::IClearingFrustum>>
+        extra_dynamic_clearing_frustums)
 /*****************************************************************************/
 {
   boost::unique_lock<boost::mutex> lock(_grid_lock);
@@ -306,9 +308,13 @@ void SpatioTemporalVoxelGrid::ClearFrustums(
       dynamic_obstacle_frustums.end(),
       std::make_move_iterator(robot_motion_frustums.begin()),
       std::make_move_iterator(robot_motion_frustums.end()));
+  dynamic_obstacle_frustums.insert(
+      dynamic_obstacle_frustums.end(),
+      std::make_move_iterator(extra_dynamic_clearing_frustums.begin()),
+      std::make_move_iterator(extra_dynamic_clearing_frustums.end()));
   if (dynamic_obstacle_frustums.size() > 0) {
-    ROS_WARN_THROTTLE(10, "Number of circles: %d",
-                      dynamic_obstacle_frustums.size());
+    ROS_DEBUG_THROTTLE(10, "Number of dynamic clearing frustums: %zu",
+                       dynamic_obstacle_frustums.size());
   }
   _frustum_markers.markers.clear();
   if (!clearing_readings.empty()) {
@@ -436,7 +442,9 @@ void SpatioTemporalVoxelGrid::TemporalClearAndGenerateCostmap(
     }
 
     // Check if the point is in a dynamic obstacle clearing frustum.
-    // dynamic_obstacle_frustums also holds where other robots have driven.
+    // dynamic_obstacle_frustums also holds the robot motion frustums and
+    // extra_dynamic_clearing_frustums.
+    // TODO(ATK-925): Read a separate cleared_by.dynamic_objects key.
     if (policy.cleared_by_dynamic_obstacles) {
       for (const std::unique_ptr<geometry::IClearingFrustum>& frustum :
            dynamic_obstacle_frustums) {

@@ -119,10 +119,13 @@
 #include <mutex>
 #include <optional>
 
+#include "bear_msgs/ObjectList.h"
 #include "message_filters/subscriber.h"
 #include "multi_robot_public/RobotMotions.h"
 #include "obstacle_detector/Obstacles.h"
 #include "spatio_temporal_voxel_layer/class_map_builder.hpp"
+#include "spatio_temporal_voxel_layer/dynamic_object_boxes.hpp"
+#include "spatio_temporal_voxel_layer/dynamic_object_tracker.hpp"
 #include "spatio_temporal_voxel_layer/dynamic_obstacle_reading.hpp"
 #include "spatio_temporal_voxel_layer/frustum_models/footprint_frustum.hpp"
 #include "spatio_temporal_voxel_layer/robot_motion_reading.hpp"
@@ -132,9 +135,9 @@
 namespace spatio_temporal_voxel_layer {
 
 // conveniences for line lengths
-typedef std::vector<boost::shared_ptr<message_filters::SubscriberBase> >::
+typedef std::vector<boost::shared_ptr<message_filters::SubscriberBase>>::
     iterator observation_subscribers_iter;
-typedef std::vector<boost::shared_ptr<buffer::MeasurementBuffer> >::iterator
+typedef std::vector<boost::shared_ptr<buffer::MeasurementBuffer>>::iterator
     observation_buffers_iter;
 typedef spatio_temporal_voxel_layer::SpatioTemporalVoxelLayerConfig
     dynamicReconfigureType;
@@ -207,6 +210,8 @@ class SpatioTemporalVoxelLayer : public costmap_2d::CostmapLayer {
    * @brief Resets the underlying OpenVDB voxel grid.
    * @details Clears the level set in the spatio-temporal voxel grid, removing
    * all stored voxel data. Logs a warning if the reset operation fails.
+   * Also calls DynamicObjectBoxes::Reset: a box from before the reset must
+   * not clear the new grid.
    */
   void ResetGrid(void);
 
@@ -275,6 +280,12 @@ class SpatioTemporalVoxelLayer : public costmap_2d::CostmapLayer {
    */
   void RobotMotionCallback(const multi_robot_public::RobotMotionsConstPtr& msg);
 
+  // Drops a list outside _global_frame.
+  void DynamicObjectCallback(const bear_msgs::ObjectListConstPtr& msg);
+
+  // Also publishes the footprint outlines when publish_visualization is true.
+  [[nodiscard]] FootprintsByObjectId UpdateDynamicObjectFootprints();
+
   // Functions for adding static obstacle zones
   bool AddStaticObservations(const observation::MeasurementReading& obs);
   bool RemoveStaticObservations(void);
@@ -335,14 +346,17 @@ class SpatioTemporalVoxelLayer : public costmap_2d::CostmapLayer {
   laser_geometry::LaserProjection _laser_projector;
   tf2_ros::Buffer tf_buffer_;
   tf2_ros::TransformListener tf_listener_{tf_buffer_};
-  std::vector<boost::shared_ptr<message_filters::SubscriberBase> >
+  // Null while the layer is off or mapping, or dynamic_object_clearing is off.
+  // Declared before _observation_subscribers, which are destroyed first.
+  std::unique_ptr<DynamicObjectBoxes> _dynamic_object_boxes;
+  std::vector<boost::shared_ptr<message_filters::SubscriberBase>>
       _observation_subscribers;
-  std::vector<boost::shared_ptr<tf2_ros::MessageFilterBase> >
+  std::vector<boost::shared_ptr<tf2_ros::MessageFilterBase>>
       _observation_notifiers;
-  std::vector<boost::shared_ptr<buffer::MeasurementBuffer> >
+  std::vector<boost::shared_ptr<buffer::MeasurementBuffer>>
       _observation_buffers;
-  std::vector<boost::shared_ptr<buffer::MeasurementBuffer> > _marking_buffers;
-  std::vector<boost::shared_ptr<buffer::MeasurementBuffer> > _clearing_buffers;
+  std::vector<boost::shared_ptr<buffer::MeasurementBuffer>> _marking_buffers;
+  std::vector<boost::shared_ptr<buffer::MeasurementBuffer>> _clearing_buffers;
   std::vector<HitStreakGatedSource> _hit_streak_gated_sources;
   std::vector<ros::ServiceServer> _buffer_enabler_servers;
   dynamicReconfigureServerType* _dynamic_reconfigure_server = nullptr;
@@ -392,6 +406,7 @@ class SpatioTemporalVoxelLayer : public costmap_2d::CostmapLayer {
   std::mutex _dynamic_obstacle_lock;
   std::vector<RobotMotionReading> _robot_motion_readings;
   std::mutex _robot_motion_lock;
+  ros::Publisher _dynamic_object_visualization_pub;
 };
 
 };  // namespace spatio_temporal_voxel_layer

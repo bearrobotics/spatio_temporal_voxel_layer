@@ -25,6 +25,8 @@
 
 #include <bear_msgs/ClassMap.h>
 #include <bear_msgs/ClearClassVoxels.h>
+#include <bear_msgs/Object.h>
+#include <bear_msgs/ObjectList.h>
 #include <costmap_2d/cost_values.h>
 #include <costmap_2d/costmap_2d.h>
 #include <costmap_2d/layered_costmap.h>
@@ -34,6 +36,7 @@
 #include <ros/ros.h>
 #include <sensor_msgs/PointCloud2.h>
 #include <std_srvs/SetBool.h>
+#include <visualization_msgs/MarkerArray.h>
 
 #include <boost/make_shared.hpp>
 #include <boost/shared_ptr.hpp>
@@ -86,6 +89,37 @@ constexpr char kCliffVoxelTopic[] =
     "/stvl_layer_params_test/classified/cliff_voxel_grid";
 constexpr char kVehicleVoxelTopic[] =
     "/stvl_layer_params_test/classified/vehicle_voxel_grid";
+constexpr char kDynamicObjectClearingOnLayer[] = "dynamic_object_clearing_on";
+constexpr char kDynamicObjectClearingOffLayer[] = "dynamic_object_clearing_off";
+constexpr char kDynamicObjectClearingWithResetEnabledLayer[] =
+    "dynamic_object_clearing_with_reset_enabled";
+constexpr char kDynamicObjectClearingWithoutVisualizationLayer[] =
+    "dynamic_object_clearing_without_visualization";
+constexpr char kDynamicObjectClearingOffWithEmptyTopicLayer[] =
+    "dynamic_object_clearing_off_with_empty_topic";
+constexpr char kDynamicObjectClearingOnADisabledLayer[] =
+    "dynamic_object_clearing_on_a_disabled_layer";
+constexpr char kDynamicObjectClearingOnAMappingLayer[] =
+    "dynamic_object_clearing_on_a_mapping_layer";
+constexpr char kDynamicObjectClearingWithoutEnableLayer[] =
+    "dynamic_object_clearing_without_enable";
+constexpr char kDynamicObjectClearingOffWithZeroTimeWindowLayer[] =
+    "dynamic_object_clearing_off_with_zero_time_window";
+constexpr char kDynamicObjectClearingWithoutTimeWindowLayer[] =
+    "dynamic_object_clearing_without_time_window";
+constexpr char kDynamicObjectClearingWithZeroTimeWindowLayer[] =
+    "dynamic_object_clearing_with_zero_time_window";
+constexpr char kDynamicObjectFramesTopic[] =
+    "/stvl_layer_params_test/dynamic_object_frames";
+constexpr char kDynamicObjectsTopic[] =
+    "/stvl_layer_params_test/dynamic_objects";
+constexpr char kDynamicObjectVisualizationTopic[] =
+    "/stvl_layer_params_test/dynamic_object_clearing_on/"
+    "dynamic_object_clearing/visualization";
+constexpr char kDynamicObjectWithoutVisualizationTopic[] =
+    "/stvl_layer_params_test/dynamic_object_clearing_without_visualization/"
+    "dynamic_object_clearing/visualization";
+constexpr float kMovingObjectSideM = 0.4F;
 constexpr char kHitStreakResetLayer[] = "hit_streak_reset";
 constexpr char kGatedSourceTopic[] =
     "/stvl_layer_params_test/hit_streak_reset_frames";
@@ -257,6 +291,35 @@ class LayerVoxelClassParamsTest : public ::testing::Test {
                               costmap_2d::LETHAL_OBSTACLE);
   }
 
+  // The publishers must exist before InitializeLayer subscribes the layer.
+  boost::shared_ptr<SpatioTemporalVoxelLayer> InitializeDynamicObjectLayer(
+      const std::string& layer_name) {
+    frame_publisher_ = parent_nh_.advertise<sensor_msgs::PointCloud2>(
+        kDynamicObjectFramesTopic, 1);
+    dynamic_objects_publisher_ =
+        parent_nh_.advertise<bear_msgs::ObjectList>(kDynamicObjectsTopic, 1);
+    return InitializeLayer(layer_name);
+  }
+
+  void PublishMovingObject(
+      double x, double y, const std::string& frame_id = kGlobalFrame,
+      const ros::Time& detection_stamp = ros::Time::now()) {
+    auto object_list = boost::make_shared<bear_msgs::ObjectList>();
+    object_list->header.frame_id = frame_id;
+    object_list->header.stamp = detection_stamp;
+    bear_msgs::Object& object = object_list->object_list.emplace_back();
+    object.object_id = 1;
+    object.center_pose.position.x = x;
+    object.center_pose.position.y = y;
+    object.center_pose.orientation.w = 1.0;
+    object.object_length = kMovingObjectSideM;
+    object.object_width = kMovingObjectSideM;
+    object.is_dynamic = true;
+    object.is_valid_pose = true;
+    dynamic_objects_publisher_.publish(object_list);
+    DrainCallbackQueue();
+  }
+
   boost::shared_ptr<SpatioTemporalVoxelLayer> InitializeClassMapLayer(
       const std::string& layer_name, const std::string& class_map_topic) {
     class_map_subscriber_ = parent_nh_.subscribe(
@@ -268,6 +331,19 @@ class LayerVoxelClassParamsTest : public ::testing::Test {
 
   void OnClassMap(const bear_msgs::ClassMap::ConstPtr& map) {
     last_class_map_ = map;
+  }
+
+  // Call after InitializeLayer: the layer must advertise before this
+  // subscription.
+  void SubscribeToFootprintMarkers() {
+    footprint_marker_subscriber_ = parent_nh_.subscribe(
+        kDynamicObjectVisualizationTopic, 1,
+        &LayerVoxelClassParamsTest::OnFootprintMarkers, this);
+  }
+
+  void OnFootprintMarkers(
+      const visualization_msgs::MarkerArray::ConstPtr& markers) {
+    last_footprint_markers_ = markers;
   }
 
   // Maps arrive via the global callback queue; wait for this updateMap's map.
@@ -283,8 +359,11 @@ class LayerVoxelClassParamsTest : public ::testing::Test {
   ros::NodeHandle parent_nh_;
   costmap_2d::LayeredCostmap layered_costmap_;
   ros::Publisher frame_publisher_;
+  ros::Publisher dynamic_objects_publisher_;
   ros::Subscriber class_map_subscriber_;
   bear_msgs::ClassMap::ConstPtr last_class_map_;
+  ros::Subscriber footprint_marker_subscriber_;
+  visualization_msgs::MarkerArray::ConstPtr last_footprint_markers_;
   ros::Time next_frame_stamp_ = kFirstFrameStamp;
 };
 
@@ -621,6 +700,239 @@ TEST_F(LayerVoxelClassParamsTest, ClearVehicleVoxelsSucceedsOnceInitialized) {
   EXPECT_TRUE(resp.success);
   EXPECT_EQ(resp.cleared_voxels, 0u);
   EXPECT_TRUE(resp.message.empty());
+}
+
+TEST_F(LayerVoxelClassParamsTest, DynamicObjectClearingSubscribesWhenEnabled) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  ASSERT_TRUE(ros::ok());
+
+  EXPECT_EQ(dynamic_objects_publisher_.getNumSubscribers(), 1u);
+  EXPECT_TRUE(IsAdvertised(kDynamicObjectVisualizationTopic,
+                           "visualization_msgs/MarkerArray"));
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingStaysUnsubscribedWhenOff) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOffLayer);
+  ASSERT_TRUE(ros::ok());
+
+  EXPECT_EQ(dynamic_objects_publisher_.getNumSubscribers(), 0u);
+}
+
+// Disabled and mapping layers never drain the dynamic object boxes.
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingStaysUnsubscribedOnADisabledLayer) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnADisabledLayer);
+  ASSERT_TRUE(ros::ok());
+
+  EXPECT_EQ(dynamic_objects_publisher_.getNumSubscribers(), 0u);
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingStaysUnsubscribedOnAMappingLayer) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnAMappingLayer);
+  ASSERT_TRUE(ros::ok());
+
+  EXPECT_EQ(dynamic_objects_publisher_.getNumSubscribers(), 0u);
+}
+
+// EXPECT_EXIT: rosconsole is silent after the first test of the process.
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingWithoutTheBlockWarnsAndStaysOff) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_EXIT(
+      {
+        InitializeDynamicObjectLayer(kGenericOnlyLayer);
+        std::_Exit(ros::ok() &&
+                           dynamic_objects_publisher_.getNumSubscribers() == 0
+                       ? EXIT_SUCCESS
+                       : EXIT_FAILURE);
+      },
+      ::testing::ExitedWithCode(EXIT_SUCCESS),
+      "dynamic_object_clearing is not set; dynamic object clearing stays off");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingWithoutVisualizationClearsButAdvertisesNoMarkers) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingWithoutVisualizationLayer);
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX, kHitY);
+
+  EXPECT_EQ(CountLethalCellsAfterNextUpdate(), 0u);
+  EXPECT_FALSE(IsAdvertised(kDynamicObjectWithoutVisualizationTopic,
+                            "visualization_msgs/MarkerArray"));
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       MovingObjectClearsTheGenericVoxelUnderTheBox) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX, kHitY);
+
+  EXPECT_EQ(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+// Two lists can arrive between updates.
+TEST_F(LayerVoxelClassParamsTest,
+       SecondListBeforeAnUpdateDoesNotReplaceTheFirst) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX, kHitY);
+  PublishMovingObject(-kHitX, -kHitY);
+
+  EXPECT_EQ(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+TEST_F(LayerVoxelClassParamsTest, KeptBoxPublishesItsFootprintOutline) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  SubscribeToFootprintMarkers();
+  // The layer publishes markers only to a connected subscriber.
+  ASSERT_EQ(footprint_marker_subscriber_.getNumPublishers(), 1u);
+  PublishMovingObject(kHitX, kHitY);
+
+  layered_costmap_.updateMap(0.0, 0.0, 0.0);
+  DrainCallbackQueue();
+
+  ASSERT_TRUE(last_footprint_markers_);
+  ASSERT_EQ(last_footprint_markers_->markers.size(), 2u);
+  const visualization_msgs::Marker& outline =
+      last_footprint_markers_->markers[1];
+  EXPECT_EQ(outline.header.frame_id, kGlobalFrame);
+  // Four edges of one box, two points each.
+  EXPECT_EQ(outline.points.size(), 8u);
+}
+
+// The positive control of MapChangeDropsTheKeptAndBufferedBoxes.
+TEST_F(LayerVoxelClassParamsTest, KeptBoxClearsAVoxelMarkedAfterTheBox) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  PublishMovingObject(kHitX, kHitY);
+  layered_costmap_.updateMap(0.0, 0.0, 0.0);
+
+  PublishHitAndUpdate();
+
+  EXPECT_EQ(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+// The first box reaches the tracker and the second box waits in the buffer.
+TEST_F(LayerVoxelClassParamsTest, MapChangeDropsTheKeptAndBufferedBoxes) {
+  boost::shared_ptr<SpatioTemporalVoxelLayer> layer =
+      InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  PublishMovingObject(kHitX, kHitY);
+  layered_costmap_.updateMap(0.0, 0.0, 0.0);
+  PublishMovingObject(kHitX, kHitY);
+
+  layer->activateByMapChange();
+  PublishHitAndUpdate();
+
+  EXPECT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+TEST_F(LayerVoxelClassParamsTest, ResetDropsTheKeptAndBufferedBoxes) {
+  boost::shared_ptr<SpatioTemporalVoxelLayer> layer =
+      InitializeDynamicObjectLayer(kDynamicObjectClearingWithResetEnabledLayer);
+  PublishMovingObject(kHitX, kHitY);
+  layered_costmap_.updateMap(0.0, 0.0, 0.0);
+  PublishMovingObject(kHitX, kHitY);
+
+  layer->reset();
+  PublishHitAndUpdate();
+
+  EXPECT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+// A list detected before a map change can arrive after activateByMapChange.
+TEST_F(LayerVoxelClassParamsTest, MapChangeDropsABoxDetectedBeforeIt) {
+  boost::shared_ptr<SpatioTemporalVoxelLayer> layer =
+      InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  const ros::Time before_map_change = ros::Time::now() - ros::Duration(1.0);
+  layer->activateByMapChange();
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX, kHitY, kGlobalFrame, before_map_change);
+
+  EXPECT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+// The positive control of MapChangeDropsABoxDetectedBeforeIt.
+TEST_F(LayerVoxelClassParamsTest, MapChangeKeepsABoxDetectedAfterIt) {
+  boost::shared_ptr<SpatioTemporalVoxelLayer> layer =
+      InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  layer->activateByMapChange();
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX, kHitY, kGlobalFrame, ros::Time::now());
+
+  EXPECT_EQ(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+TEST_F(LayerVoxelClassParamsTest, MovingObjectKeepsAVoxelOutsideTheBox) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX - kMovingObjectSideM, kHitY);
+
+  EXPECT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+TEST_F(LayerVoxelClassParamsTest, MovingObjectInAnotherFrameClearsNothing) {
+  InitializeDynamicObjectLayer(kDynamicObjectClearingOnLayer);
+  PublishHitAndUpdate();
+  ASSERT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+
+  PublishMovingObject(kHitX, kHitY, "odom");
+
+  EXPECT_GT(CountLethalCellsAfterNextUpdate(), 0u);
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingWithoutAKeyTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kDynamicObjectClearingWithoutTimeWindowLayer),
+               "dynamic_object_clearing: enable .bool., topic .string.");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingWithoutEnableTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kDynamicObjectClearingWithoutEnableLayer),
+               "dynamic_object_clearing: enable .bool., topic .string.");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingOffWithAZeroTimeWindowTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(
+      InitializeLayer(kDynamicObjectClearingOffWithZeroTimeWindowLayer),
+      "past_time_window_s must be finite and > 0");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingOffWithAnEmptyTopicTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kDynamicObjectClearingOffWithEmptyTopicLayer),
+               "dynamic_object_clearing/topic must not be empty");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       DynamicObjectClearingWithAZeroTimeWindowTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kDynamicObjectClearingWithZeroTimeWindowLayer),
+               "past_time_window_s must be finite and > 0");
 }
 
 TEST_F(LayerVoxelClassParamsTest, ClearClassVoxelsRejectsAnUnconfiguredClass) {

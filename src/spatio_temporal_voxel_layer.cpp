@@ -238,6 +238,53 @@ void LoadVoxelClasses(ros::NodeHandle& nh, VoxelClassTable::Config& config) {
   }
 }
 
+constexpr char kDynamicObjectClearingBlock[] = "dynamic_object_clearing";
+
+struct DynamicObjectClearing {
+  std::unique_ptr<DynamicObjectBoxes> boxes;
+  std::string topic;
+  bool publish_visualization = false;
+};
+
+// A missing block warns; a malformed block terminates even with enable false.
+DynamicObjectClearing CreateDynamicObjectClearing(ros::NodeHandle& layer_nh,
+                                                  bool clears_frustums) {
+  if (!layer_nh.hasParam(kDynamicObjectClearingBlock)) {
+    ROS_WARN_STREAM(layer_nh.getNamespace()
+                    << "/" << kDynamicObjectClearingBlock
+                    << " is not set; dynamic object clearing stays off.");
+    return {};
+  }
+  ros::NodeHandle clearing_nh(layer_nh, kDynamicObjectClearingBlock);
+  std::optional<DynamicObjectClearingParams> params =
+      DynamicObjectClearingParams::Load(clearing_nh);
+  if (!params) {
+    ROS_FATAL_STREAM(
+        "Failed to load "
+        << clearing_nh.getNamespace()
+        << ": enable (bool), topic (string), past_time_window_s (double), "
+           "footprint_margin_m (double) and publish_visualization (bool) are "
+           "all required.");
+    std::terminate();
+  }
+  if (params->topic.empty()) {
+    ROS_FATAL_STREAM(clearing_nh.getNamespace() << "/topic must not be empty.");
+    std::terminate();
+  }
+  std::unique_ptr<DynamicObjectBoxes> boxes = DynamicObjectBoxes::Create(
+      params->tracker, [] { return ros::Time::now(); });
+  if (!boxes) {
+    ROS_FATAL_STREAM("Invalid " << clearing_nh.getNamespace() << ".");
+    std::terminate();
+  }
+  // A layer that does not clear frustums must not subscribe.
+  if (!clears_frustums || !params->enable) {
+    return {};
+  }
+  return {std::move(boxes), std::move(params->topic),
+          params->publish_visualization};
+}
+
 // The tf filter can still hold frames that reached it before the reset.
 void ClearReceivedObservations(tf2_ros::MessageFilterBase& notifier,
                                buffer::MeasurementBuffer& buffer) {
@@ -455,6 +502,15 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
   if (!robot_motion_tracker) {
     ROS_FATAL("Failed to create robot motion tracker.");
     std::terminate();
+  }
+
+  DynamicObjectClearing dynamic_object_clearing =
+      CreateDynamicObjectClearing(nh, _enabled && !_mapping_mode);
+  _dynamic_object_boxes = std::move(dynamic_object_clearing.boxes);
+  if (_dynamic_object_boxes && dynamic_object_clearing.publish_visualization) {
+    _dynamic_object_visualization_pub =
+        ros::NodeHandle(nh, kDynamicObjectClearingBlock)
+            .advertise<visualization_msgs::MarkerArray>("visualization", 1);
   }
 
   if (_mapping_mode) {
@@ -764,6 +820,18 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
       boost::bind(&SpatioTemporalVoxelLayer::RobotMotionCallback, this, _1));
   _observation_subscribers.push_back(rm_sub);
 
+  // No TF filter: DynamicObjectCallback drops a list outside _global_frame.
+  // A dropped list leaves a gap between the boxes of a fast object.
+  if (_dynamic_object_boxes) {
+    constexpr uint32_t kDynamicObjectQueueSize = 10;
+    auto dynamic_object_sub =
+        boost::make_shared<message_filters::Subscriber<bear_msgs::ObjectList>>(
+            g_nh, dynamic_object_clearing.topic, kDynamicObjectQueueSize);
+    dynamic_object_sub->registerCallback(boost::bind(
+        &SpatioTemporalVoxelLayer::DynamicObjectCallback, this, _1));
+    _observation_subscribers.push_back(dynamic_object_sub);
+  }
+
   // Dynamic reconfigure
   // TODO: @benenati RN-1794 Update dynamic reconfigure to work with new changes
   // dynamic_reconfigure::Server<dynamicReconfigureType>::CallbackType f;
@@ -845,6 +913,70 @@ bool SpatioTemporalVoxelLayer::GetRobotMotionReadings(
   robot_motion_readings = _robot_motion_readings;
   _robot_motion_readings.clear();
   return true;
+}
+
+void SpatioTemporalVoxelLayer::DynamicObjectCallback(
+    const bear_msgs::ObjectListConstPtr& msg) {
+  if (msg->header.frame_id != _global_frame) {
+    ROS_WARN_THROTTLE(5.0,
+                      "dynamic_object_clearing: dropped an object list in "
+                      "frame '%s'; expected the global frame '%s'.",
+                      msg->header.frame_id.c_str(), _global_frame.c_str());
+    return;
+  }
+  const DynamicObjectBoxes::AddObjectListResult result =
+      _dynamic_object_boxes->AddObjectList(*msg);
+  switch (result.outcome) {
+    case DynamicObjectBoxes::ListOutcome::kAdded:
+      break;
+    case DynamicObjectBoxes::ListOutcome::kDetectedBeforeReset:
+      ROS_WARN_THROTTLE(5.0,
+                        "dynamic_object_clearing: dropped an object list "
+                        "detected at %.3f, before the last grid reset or "
+                        "clock jump back.",
+                        msg->header.stamp.toSec());
+      return;
+    case DynamicObjectBoxes::ListOutcome::kStampedAheadOfClock:
+      ROS_WARN_THROTTLE(5.0,
+                        "dynamic_object_clearing: dropped an object list "
+                        "stamped %.3f, more than %.1f s after the layer clock "
+                        "%.3f.",
+                        msg->header.stamp.toSec(),
+                        DynamicObjectBoxes::kMaxStampAheadOfClockS,
+                        ros::Time::now().toSec());
+      return;
+    case DynamicObjectBoxes::ListOutcome::kStampedBeforeTimeWindow:
+      ROS_WARN_THROTTLE(5.0,
+                        "dynamic_object_clearing: dropped an object list "
+                        "stamped %.3f, more than the %.2f s time window before "
+                        "the layer clock %.3f.",
+                        msg->header.stamp.toSec(),
+                        _dynamic_object_boxes->past_time_window_s(),
+                        ros::Time::now().toSec());
+      return;
+  }
+  if (result.skipped_object_count > 0) {
+    ROS_WARN_THROTTLE(5.0,
+                      "dynamic_object_clearing: skipped %d objects of one list "
+                      "that are not dynamic, have an invalid or non-finite "
+                      "pose or a zero quaternion, or have a side that is not "
+                      "finite and positive.",
+                      result.skipped_object_count);
+  }
+}
+
+FootprintsByObjectId SpatioTemporalVoxelLayer::UpdateDynamicObjectFootprints() {
+  if (!_dynamic_object_boxes) {
+    return {};
+  }
+  FootprintsByObjectId footprints_by_object_id =
+      _dynamic_object_boxes->UpdateAndGetFootprints();
+  if (_dynamic_object_visualization_pub &&
+      _dynamic_object_visualization_pub.getNumSubscribers() > 0) {
+    _dynamic_object_visualization_pub.publish(ToFootprintMarkers(
+        footprints_by_object_id, _global_frame, ros::Time::now()));
+  }
+  return footprints_by_object_id;
 }
 
 /*****************************************************************************/
@@ -1216,6 +1348,9 @@ void SpatioTemporalVoxelLayer::ResetGrid(void)
   if (!_voxel_grid->ResetGrid()) {
     ROS_WARN("Did not clear level set in %s!", getName().c_str());
   }
+  if (_dynamic_object_boxes) {
+    _dynamic_object_boxes->Reset();
+  }
 }
 
 /*****************************************************************************/
@@ -1325,9 +1460,10 @@ void SpatioTemporalVoxelLayer::updateBounds(double robot_x, double robot_y,
 
   // navigation mode: clear observations, mapping mode: save maps and publish
   if (!_mapping_mode) {
-    _voxel_grid->ClearFrustums(clearing_observations, cleared_cells,
-                               dynamic_obstacle_readings,
-                               robot_motion_readings);
+    _voxel_grid->ClearFrustums(
+        clearing_observations, cleared_cells, dynamic_obstacle_readings,
+        robot_motion_readings,
+        ToClearingFrustums(UpdateDynamicObjectFootprints()));
   } else if (ros::Time::now() - _last_map_save_time > _map_save_duration) {
     _last_map_save_time = ros::Time::now();
     time_t rawtime;

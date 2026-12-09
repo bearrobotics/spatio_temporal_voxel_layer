@@ -1,0 +1,39 @@
+<launch>
+    <test test-name="test_dynamic_object_tracker" pkg="spatio_temporal_voxel_layer"
+        type="test_dynamic_object_tracker" time-limit="$(env TEST_TIMEOUT)"
+        bazel="ROS/external/navigation/spatio_temporal_voxel_layer/test_dynamic_object_tracker_runner">
+        <rosparam command="load" ns="/dynamic_object_tracker">
+            valid:
+                enable: true
+                topic: /object_points/dynamic_objects
+                past_time_window_s: 1.5
+                footprint_margin_m: 0.1
+                publish_visualization: true
+            without_enable:
+                topic: /object_points/dynamic_objects
+                past_time_window_s: 1.5
+                footprint_margin_m: 0.1
+                publish_visualization: true
+            without_topic:
+                enable: true
+                past_time_window_s: 1.5
+                footprint_margin_m: 0.1
+                publish_visualization: true
+            without_past_time_window_s:
+                enable: true
+                topic: /object_points/dynamic_objects
+                footprint_margin_m: 0.1
+                publish_visualization: true
+            without_footprint_margin_m:
+                enable: true
+                topic: /object_points/dynamic_objects
+                past_time_window_s: 1.5
+                publish_visualization: true
+            without_publish_visualization:
+                enable: true
+                topic: /object_points/dynamic_objects
+                past_time_window_s: 1.5
+                footprint_margin_m: 0.1
+        </rosparam>
+    </test>
+</launch>

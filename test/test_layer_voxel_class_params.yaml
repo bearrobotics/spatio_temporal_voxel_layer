@@ -114,6 +114,84 @@ classified:
     topic: /unused/vehicle_points
     voxel_class: vehicle
 
+dynamic_object_clearing_on: &dynamic_object_clearing_on
+  <<: *layer_defaults
+  camera_source:
+    <<: *source_defaults
+    topic: /stvl_layer_params_test/dynamic_object_frames
+    sensor_frame: ""
+    clearing: false
+  clear_grid_on_map_change: true
+  # A slow test machine must never age a voxel out.
+  voxel_decay: 3600.0
+  dynamic_object_clearing: &dynamic_object_clearing
+    enable: true
+    topic: /stvl_layer_params_test/dynamic_objects
+    # A slow test machine must never age a reading out.
+    past_time_window_s: 3600.0
+    footprint_margin_m: 0.0
+    publish_visualization: true
+
+dynamic_object_clearing_off:
+  <<: *dynamic_object_clearing_on
+  dynamic_object_clearing:
+    <<: *dynamic_object_clearing
+    enable: false
+
+dynamic_object_clearing_with_reset_enabled:
+  <<: *dynamic_object_clearing_on
+  reset_enabled: true
+
+dynamic_object_clearing_without_visualization:
+  <<: *dynamic_object_clearing_on
+  dynamic_object_clearing:
+    <<: *dynamic_object_clearing
+    publish_visualization: false
+
+dynamic_object_clearing_on_a_disabled_layer:
+  <<: *dynamic_object_clearing_on
+  enabled: false
+
+dynamic_object_clearing_on_a_mapping_layer:
+  <<: *dynamic_object_clearing_on
+  mapping_mode: true
+
+dynamic_object_clearing_without_enable:
+  <<: *layer_defaults
+  dynamic_object_clearing:
+    topic: /stvl_layer_params_test/dynamic_objects
+    past_time_window_s: 1.0
+    footprint_margin_m: 0.0
+    publish_visualization: false
+
+dynamic_object_clearing_off_with_zero_time_window:
+  <<: *layer_defaults
+  dynamic_object_clearing:
+    <<: *dynamic_object_clearing
+    enable: false
+    past_time_window_s: 0.0
+
+dynamic_object_clearing_off_with_empty_topic:
+  <<: *layer_defaults
+  dynamic_object_clearing:
+    <<: *dynamic_object_clearing
+    enable: false
+    topic: ""
+
+dynamic_object_clearing_without_time_window:
+  <<: *layer_defaults
+  dynamic_object_clearing:
+    enable: true
+    topic: /stvl_layer_params_test/dynamic_objects
+    footprint_margin_m: 0.0
+    publish_visualization: false
+
+dynamic_object_clearing_with_zero_time_window:
+  <<: *layer_defaults
+  dynamic_object_clearing:
+    <<: *dynamic_object_clearing
+    past_time_window_s: 0.0
+
 stale_confirmation_block:
   <<: *layer_defaults
   observation_sources: "camera_source cliff_source"

@@ -170,11 +170,15 @@ class SpatioTemporalVoxelGrid {
   void Mark(
       const std::vector<observation::MeasurementReading>& marking_observations);
   void operator()(const observation::MeasurementReading& obs) const;
+  // extra_dynamic_clearing_frustums clear only cleared_by_dynamic_obstacles
+  // classes.
   void ClearFrustums(
       const std::vector<observation::MeasurementReading>& clearing_observations,
       std::unordered_set<occupany_cell>& cleared_cells,
       std::vector<DynamicObstacleReading>& dynamic_obstacle_readings,
-      std::vector<RobotMotionReading>& robot_motion_readings);
+      std::vector<RobotMotionReading>& robot_motion_readings,
+      std::vector<std::unique_ptr<geometry::IClearingFrustum>>
+          extra_dynamic_clearing_frustums = {});
 
   /**
    * @brief Clears policy-eligible voxels within a circular area in the XY

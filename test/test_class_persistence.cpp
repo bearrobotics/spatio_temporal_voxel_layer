@@ -33,10 +33,13 @@
 #include <limits>
 #include <memory>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include "spatio_temporal_voxel_layer/frustum_factory.h"
+#include "spatio_temporal_voxel_layer/frustum_models/bounded_polygons_frustum.h"
+#include "spatio_temporal_voxel_layer/frustum_models/clearing_frustum.h"
 #include "spatio_temporal_voxel_layer/measurement_reading.h"
 #include "spatio_temporal_voxel_layer/robot_motion_reading.hpp"
 #include "spatio_temporal_voxel_layer/robot_motion_tracker.hpp"
@@ -193,11 +196,30 @@ std::unique_ptr<geometry::FootprintClearingPrism> MakeFrontBlindSpotPrism() {
 void RunDecayPass(
     SpatioTemporalVoxelGrid* grid,
     const std::vector<observation::MeasurementReading>& clearing_readings = {},
-    std::vector<RobotMotionReading> robot_motion_readings = {}) {
+    std::vector<RobotMotionReading> robot_motion_readings = {},
+    std::vector<std::unique_ptr<geometry::IClearingFrustum>>
+        dynamic_object_frustums = {}) {
   std::unordered_set<volume_grid::occupany_cell> cleared_cells;
   std::vector<DynamicObstacleReading> dynamic_obstacle_readings;
   grid->ClearFrustums(clearing_readings, cleared_cells,
-                      dynamic_obstacle_readings, robot_motion_readings);
+                      dynamic_obstacle_readings, robot_motion_readings,
+                      std::move(dynamic_object_frustums));
+}
+
+std::vector<std::unique_ptr<geometry::IClearingFrustum>>
+MakeDynamicObjectFrustumOverTheRobotPath() {
+  geometry::BoundedPolygons::Polygons rectangle;
+  geometry::BoundedPolygons::Polygon& ring = rectangle.emplace_back();
+  for (const auto& [x, y] :
+       {std::pair{0.0F, -0.5F}, std::pair{0.0F, 0.5F}, std::pair{1.0F, 0.5F},
+        std::pair{1.0F, -0.5F}, std::pair{0.0F, -0.5F}}) {
+    boost::geometry::append(ring.outer(),
+                            geometry::BoundedPolygons::BoostPoint(x, y));
+  }
+  std::vector<std::unique_ptr<geometry::IClearingFrustum>> frustums;
+  frustums.push_back(
+      std::make_unique<geometry::BoundedPolygons>(std::move(rectangle)));
+  return frustums;
 }
 
 bool HasVoxelNear(SpatioTemporalVoxelGrid* grid, double x, double y) {
@@ -542,6 +564,24 @@ TEST(VoxelClassGridTest, OtherRobotPathClearsGenericButNotCliff) {
 
   EXPECT_FALSE(HasVoxelNear(grid.get(), kGenericOnRobotPath))
       << "a generic mark under another robot's path must be cleared";
+  EXPECT_TRUE(HasVoxelNear(grid.get(), kCliffOnRobotPath))
+      << "a cliff that opts out of dynamic obstacle clearing must survive";
+  EXPECT_TRUE(grid->IsClassGridConsistent());
+}
+
+TEST(VoxelClassGridTest, DynamicObjectFrustumClearsGenericButNotCliff) {
+  auto grid =
+      MakeGrid(MakeCliffTable(kDecayNever, kDecayNever), volume_grid::LINEAR);
+  grid->SetRobotPose(0.0, 0.0, 0.0);
+  grid->Mark({MakeMarkingReading({kCliffOnRobotPath}, VoxelClass::kCliff)});
+  grid->Mark({MakeMarkingReading({kGenericOnRobotPath}, VoxelClass::kGeneric)});
+  ASSERT_TRUE(HasVoxelNear(grid.get(), kCliffOnRobotPath));
+  ASSERT_TRUE(HasVoxelNear(grid.get(), kGenericOnRobotPath));
+
+  RunDecayPass(grid.get(), {}, {}, MakeDynamicObjectFrustumOverTheRobotPath());
+
+  EXPECT_FALSE(HasVoxelNear(grid.get(), kGenericOnRobotPath))
+      << "a generic mark where a moving object has been must be cleared";
   EXPECT_TRUE(HasVoxelNear(grid.get(), kCliffOnRobotPath))
       << "a cliff that opts out of dynamic obstacle clearing must survive";
   EXPECT_TRUE(grid->IsClassGridConsistent());

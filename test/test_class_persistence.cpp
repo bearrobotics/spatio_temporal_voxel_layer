@@ -140,8 +140,8 @@ std::optional<VoxelClassTable> MakeCliffTable(
 
 std::unique_ptr<TestableGrid> MakeGrid(
     std::optional<VoxelClassTable> table, int decay_model,
-    std::unique_ptr<geometry::FootprintClearingPrism> front_blind_spot =
-        nullptr,
+    std::vector<std::unique_ptr<geometry::FootprintClearingPrism>>
+        front_blind_spot = {},
     std::unique_ptr<RobotMotionTracker> robot_motion_tracker = nullptr) {
   openvdb::initialize();
   if (!robot_motion_tracker) {
@@ -191,6 +191,27 @@ std::unique_ptr<geometry::FootprintClearingPrism> MakeFrontBlindSpotPrism() {
   config.footprint_points = {
       {-1.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {-1.0, 1.0}};
   return geometry::FootprintClearingPrism::Create(config, nh);
+}
+
+std::vector<std::unique_ptr<geometry::FootprintClearingPrism>>
+MakeStackedFrontBlindSpotPrisms() {
+  ros::NodeHandle nh;
+  geometry::FootprintClearingPrism::Config lower;
+  lower.enable = true;
+  lower.publish_visualization = false;
+  lower.min_z = 0.0;
+  lower.max_z = 0.5;
+  lower.footprint_points = {{0.0, -1.0}, {1.0, -1.0}, {1.0, 1.0}, {0.0, 1.0}};
+
+  geometry::FootprintClearingPrism::Config upper = lower;
+  upper.min_z = 0.5;
+  upper.max_z = 1.0;
+  upper.footprint_points = {{2.0, -1.0}, {3.0, -1.0}, {3.0, 1.0}, {2.0, 1.0}};
+
+  std::vector<std::unique_ptr<geometry::FootprintClearingPrism>> prisms;
+  prisms.push_back(geometry::FootprintClearingPrism::Create(lower, nh));
+  prisms.push_back(geometry::FootprintClearingPrism::Create(upper, nh));
+  return prisms;
 }
 
 void RunDecayPass(
@@ -442,8 +463,9 @@ TEST(VoxelClassGridTest, FootprintClearPreservesCliffClearsGeneric) {
 }
 
 TEST(VoxelClassGridTest, FrontBlindSpotPreservesCliffClearsGeneric) {
-  auto grid = MakeGrid(MakeCliffTable(kDecayNever, kDecayNever),
-                       volume_grid::LINEAR, MakeFrontBlindSpotPrism());
+  auto grid =
+      MakeGrid(MakeCliffTable(kDecayNever, kDecayNever), volume_grid::LINEAR,
+               test_utils::AsPrismList(MakeFrontBlindSpotPrism()));
   grid->SetRobotPose(0.0, 0.0, 0.0);
   grid->Mark(
       {MakeMarkingReading({MakePoint(0.0, 0.0, 0.1)}, VoxelClass::kCliff)});
@@ -458,6 +480,29 @@ TEST(VoxelClassGridTest, FrontBlindSpotPreservesCliffClearsGeneric) {
       << "cliff must survive the front blind-spot prism";
   EXPECT_FALSE(HasVoxelNear(grid.get(), 0.5, 0.0))
       << "generic must be cleared by the front blind-spot prism";
+  EXPECT_TRUE(grid->IsClassGridConsistent());
+}
+
+TEST(VoxelClassGridTest, EveryFrontBlindSpotPrismClearsWithinItsOwnBounds) {
+  auto grid = MakeGrid(MakeCliffTable(kDecayNever, kDecayNever),
+                       volume_grid::LINEAR, MakeStackedFrontBlindSpotPrisms());
+  grid->SetRobotPose(0.0, 0.0, 0.0);
+  grid->Mark(
+      {MakeMarkingReading({MakePoint(0.5, 0.0, 0.1), MakePoint(2.5, 0.5, 0.7),
+                           MakePoint(2.5, -0.5, 0.1)},
+                          VoxelClass::kGeneric)});
+  ASSERT_TRUE(HasVoxelNear(grid.get(), 0.5, 0.0));
+  ASSERT_TRUE(HasVoxelNear(grid.get(), 2.5, 0.5));
+  ASSERT_TRUE(HasVoxelNear(grid.get(), 2.5, -0.5));
+
+  RunDecayPass(grid.get());
+
+  EXPECT_FALSE(HasVoxelNear(grid.get(), 0.5, 0.0))
+      << "the lower prism must clear a voxel inside it";
+  EXPECT_FALSE(HasVoxelNear(grid.get(), 2.5, 0.5))
+      << "the upper prism must clear a voxel inside it";
+  EXPECT_TRUE(HasVoxelNear(grid.get(), 2.5, -0.5))
+      << "a voxel under the upper prism's min_z is inside neither prism";
   EXPECT_TRUE(grid->IsClassGridConsistent());
 }
 
@@ -551,7 +596,7 @@ TEST(VoxelClassGridTest, GenericFrustumDoesNotClearCliff) {
 TEST(VoxelClassGridTest, OtherRobotPathClearsGenericButNotCliff) {
   auto grid =
       MakeGrid(MakeCliffTable(kDecayNever, kDecayNever), volume_grid::LINEAR,
-               /*front_blind_spot=*/nullptr, MakeEnabledRobotMotionTracker());
+               /*front_blind_spot=*/{}, MakeEnabledRobotMotionTracker());
   grid->SetRobotPose(0.0, 0.0, 0.0);
   grid->Mark({MakeMarkingReading({kCliffOnRobotPath}, VoxelClass::kCliff)});
   grid->Mark({MakeMarkingReading({kGenericOnRobotPath}, VoxelClass::kGeneric)});

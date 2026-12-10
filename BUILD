@@ -91,6 +91,7 @@ cc_binary(
         "src/frustum_models/footprint_frustum.cpp",
         "src/frustum_models/inter_sensor_decay_prism.cpp",
         "src/frustum_models/three_dimensional_lidar_frustum.cpp",
+        "src/indexed_param_keys.cpp",
         "src/measurement_buffer.cpp",
         "src/noise_filter.cpp",
         "src/robot_motion_reading.cpp",
@@ -210,6 +211,16 @@ cc_ros_test(
     name = "test_footprint_clearing_prism",
     size = "small",
     srcs = ["test/test_footprint_clearing_prism.cpp"],
+    deps = [
+        ":spatio_temporal_voxel_layer_plugin",
+        "@gtests//:gtest",
+    ],
+)
+
+cc_ros_test(
+    name = "test_indexed_param_keys",
+    size = "small",
+    srcs = ["test/test_indexed_param_keys.cpp"],
     deps = [
         ":spatio_temporal_voxel_layer_plugin",
         "@gtests//:gtest",

@@ -138,6 +138,22 @@ constexpr char kSmallClassMapWindowTopic[] =
     "/stvl_layer_params_test/small_class_map_window/class_map";
 // Must match class_map_window_width_m of small_class_map_window.
 constexpr double kSmallClassMapWindowWidthM = 4.0;
+constexpr char kPrismNumberingGapLayer[] = "prism_numbering_gap";
+constexpr char kPrismWithoutEnableLayer[] = "prism_without_enable";
+constexpr char kPrismListLayer[] = "prism_list";
+constexpr char kPrismAsScalarLayer[] = "prism_as_scalar";
+constexpr char kPrismZeroPaddedLayer[] = "prism_zero_padded";
+constexpr char kPrismIndexOutOfRangeLayer[] = "prism_index_out_of_range";
+constexpr char kPrismZeroPaddedLongLayer[] = "prism_zero_padded_long";
+constexpr char kPrismIndexBelowTwoLayer[] = "prism_index_below_two";
+constexpr char kPrismIndexZeroLayer[] = "prism_index_zero";
+constexpr char kPrismListVisualizationTopic[] =
+    "/stvl_layer_params_test/prism_list/front_blind_spot_clearing_prism/"
+    "visualization";
+constexpr char kPrismListSecondVisualizationTopic[] =
+    "/stvl_layer_params_test/prism_list/front_blind_spot_clearing_prism2/"
+    "visualization";
+constexpr char kMarkerArrayType[] = "visualization_msgs/MarkerArray";
 constexpr char kZeroClassMapWindowLayer[] = "zero_class_map_window";
 constexpr char kNanClassMapWindowLayer[] = "nan_class_map_window";
 constexpr char kOversizedClassMapWindowLayer[] = "oversized_class_map_window";
@@ -442,6 +458,70 @@ TEST_F(LayerVoxelClassParamsTest, ClassMapWindowFollowsTheParam) {
               kResolution);
   EXPECT_NEAR(map->window_max.x, kSmallClassMapWindowWidthM / 2.0, kResolution);
   EXPECT_NEAR(map->window_max.y, kSmallClassMapWindowWidthM / 2.0, kResolution);
+}
+
+TEST_F(LayerVoxelClassParamsTest, PrismNumberingGapTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismNumberingGapLayer),
+               "must be numbered consecutively");
+}
+
+TEST_F(LayerVoxelClassParamsTest, PrismWithoutEnableTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismWithoutEnableLayer), "has no enable key");
+}
+
+TEST_F(LayerVoxelClassParamsTest, PrismListLoadsAndIgnoresNonPrismKeys) {
+  ExpectInitializedAndEmpty(InitializeLayer(kPrismListLayer));
+
+  // Advertising is the only observable sign that the layer built a prism.
+  EXPECT_TRUE(IsAdvertised(kPrismListVisualizationTopic, kMarkerArrayType));
+  EXPECT_FALSE(
+      IsAdvertised(kPrismListSecondVisualizationTopic, kMarkerArrayType));
+}
+
+// prism1 would collide with the unsuffixed prism, which is the first one.
+TEST_F(LayerVoxelClassParamsTest, PrismIndexBelowTwoTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismIndexBelowTwoLayer),
+               "numbers a prism below 2");
+}
+
+// A lone 0 is an index, not padding.
+TEST_F(LayerVoxelClassParamsTest, PrismIndexZeroTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismIndexZeroLayer),
+               "numbers a prism below 2");
+}
+
+// A canonical name carrying a scalar is still a prism, not an unrelated key.
+TEST_F(LayerVoxelClassParamsTest, PrismWrittenAsAScalarTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismAsScalarLayer), "has no enable key");
+}
+
+TEST_F(LayerVoxelClassParamsTest, ZeroPaddedPrismIndexTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismZeroPaddedLayer), "zero-padded prism");
+}
+
+TEST_F(LayerVoxelClassParamsTest, OutOfRangePrismIndexTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismIndexOutOfRangeLayer),
+               "prism index out of range");
+}
+
+TEST_F(LayerVoxelClassParamsTest, LongZeroPaddedPrismIndexNamesThePadding) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kPrismZeroPaddedLongLayer), "zero-padded prism");
 }
 
 TEST_F(LayerVoxelClassParamsTest, ZeroClassMapWindowTerminatesAtStartup) {

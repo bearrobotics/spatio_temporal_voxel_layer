@@ -79,12 +79,16 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
+#include <vector>
 
 #include "bearlib/ros/param_loader.h"
 #include "spatio_temporal_voxel_layer/filter_factory.h"
+#include "spatio_temporal_voxel_layer/indexed_param_keys.hpp"
 #include "spatio_temporal_voxel_layer/robot_motion_tracker.hpp"
 #include "tf/transform_listener.h"
 
@@ -95,6 +99,58 @@ namespace {
 using volume_grid::VoxelClass;
 using volume_grid::VoxelClassPolicy;
 using volume_grid::VoxelClassTable;
+
+// The first prism keeps the unsuffixed name every robot type already uses.
+std::string FrontBlindSpotPrismNamespace(int index) {
+  const std::string base = "front_blind_spot_clearing_prism";
+  return index == 1 ? base : base + std::to_string(index);
+}
+
+std::map<int, std::string> ConfiguredFrontBlindSpotPrisms(
+    const ros::NodeHandle& nh) {
+  // Three digits is already far more prisms than a blind spot needs.
+  constexpr std::size_t kMaxPrismIndexDigits = 3;
+  const IndexedKeyScan scan = ScanIndexedKeys(
+      nh, FrontBlindSpotPrismNamespace(1), kMaxPrismIndexDigits);
+  if (scan.error.has_value()) {
+    switch (*scan.error) {
+      case IndexedKeyError::kParamsUnreadable:
+        ROS_FATAL_STREAM("Could not list the parameters under "
+                         << scan.error_key
+                         << "; an empty list here is indistinguishable from a "
+                            "layer with no prisms, and would start navigation "
+                            "with the blind spot uncleared.");
+        break;
+      case IndexedKeyError::kZeroPadded:
+        ROS_FATAL_STREAM(scan.error_key
+                         << " has a zero-padded prism index; number the "
+                            "prisms from 2 without padding.");
+        break;
+      case IndexedKeyError::kTooManyDigits:
+        ROS_FATAL_STREAM(scan.error_key
+                         << " has a prism index out of range; no blind spot "
+                            "needs more than 999 prisms.");
+        break;
+    }
+    std::terminate();
+  }
+
+  std::map<int, std::string> prisms;
+  if (scan.has_unindexed) {
+    prisms.emplace(1, FrontBlindSpotPrismNamespace(1));
+  }
+  for (const int index : scan.indices) {
+    if (index < 2) {
+      ROS_FATAL_STREAM(nh.getNamespace()
+                       << "/" << FrontBlindSpotPrismNamespace(1) << index
+                       << " numbers a prism below 2; the unsuffixed block is "
+                          "the first prism, so the second is prism2.");
+      std::terminate();
+    }
+    prisms.emplace(index, FrontBlindSpotPrismNamespace(index));
+  }
+  return prisms;
+}
 
 // Half the window width must reach past the 8 m behavior tree lookahead.
 constexpr double kDefaultClassMapWindowWidthM = 20.0;
@@ -451,29 +507,45 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
     }
   }
 
-  std::unique_ptr<geometry::FootprintClearingPrism>
-      front_blind_spot_clearing_prism;
-  ros::NodeHandle front_blind_spot_clearing_prism_nh(
-      nh, "front_blind_spot_clearing_prism");
-  if (front_blind_spot_clearing_prism_nh.hasParam("enable")) {
-    std::optional<geometry::FootprintClearingPrism::Config>
-        front_blind_spot_clearing_prism_config =
-            geometry::FootprintClearingPrism::Config::Load(
-                front_blind_spot_clearing_prism_nh);
-    if (!front_blind_spot_clearing_prism_config) {
-      ROS_FATAL("Failed to load front blind-spot clearing prism config.");
+  // Several prisms can follow a blind spot that one cannot: a prism's sides
+  // interpolate linearly between min_z and max_z, so one prism cannot bend
+  // where the frustum planes bounding the blind spot cross.
+  std::vector<std::unique_ptr<geometry::FootprintClearingPrism>>
+      front_blind_spot_clearing_prisms;
+  int expected_index = 1;
+  for (const auto& [index, prism_ns] : ConfiguredFrontBlindSpotPrisms(nh)) {
+    if (index != expected_index) {
+      ROS_FATAL_STREAM("Front blind-spot clearing prisms skip "
+                       << FrontBlindSpotPrismNamespace(expected_index)
+                       << "; they must be numbered consecutively from 1.");
       std::terminate();
     }
-    if (front_blind_spot_clearing_prism_config->enable) {
-      front_blind_spot_clearing_prism =
-          geometry::FootprintClearingPrism::Create(
-              *front_blind_spot_clearing_prism_config,
-              front_blind_spot_clearing_prism_nh);
-      if (!front_blind_spot_clearing_prism) {
-        ROS_FATAL("Failed to create front blind-spot clearing prism.");
-        std::terminate();
-      }
+    ++expected_index;
+
+    ros::NodeHandle prism_nh(nh, prism_ns);
+    if (!prism_nh.hasParam("enable")) {
+      ROS_FATAL_STREAM(prism_ns
+                       << " has no enable key; a prism that cannot say "
+                          "whether it is on would be skipped and leave the "
+                          "blind spot it covers marked.");
+      std::terminate();
     }
+    std::optional<geometry::FootprintClearingPrism::Config> prism_config =
+        geometry::FootprintClearingPrism::Config::Load(prism_nh);
+    if (!prism_config) {
+      ROS_FATAL_STREAM("Failed to load " << prism_ns << " config.");
+      std::terminate();
+    }
+    if (!prism_config->enable) {
+      continue;
+    }
+    std::unique_ptr<geometry::FootprintClearingPrism> prism =
+        geometry::FootprintClearingPrism::Create(*prism_config, prism_nh);
+    if (!prism) {
+      ROS_FATAL_STREAM("Failed to create " << prism_ns << ".");
+      std::terminate();
+    }
+    front_blind_spot_clearing_prisms.push_back(std::move(prism));
   }
 
   ros::NodeHandle dynamic_obstacle_clearing_nh(nh, "dynamic_obstacle_clearing");
@@ -556,7 +628,7 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
       _voxel_size, (double)getDefaultValue(), _decay_model, _voxel_decay,
       _publish_voxels, std::move(safety_zone_frustum),
       std::move(inter_sensor_decay_prism),
-      std::move(front_blind_spot_clearing_prism),
+      std::move(front_blind_spot_clearing_prisms),
       std::move(dynamic_obstacle_tracker), std::move(robot_motion_tracker),
       class_table);
   matchSize();

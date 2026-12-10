@@ -48,6 +48,10 @@ namespace geometry {
  * min_z and max_z) that tracks the robot's pose. Voxels inside the prism
  * are unconditionally cleared, which prevents stale obstacle memory in
  * sensor blind spots close to the robot body.
+ *
+ * A blind spot bounded by a camera's frustum plane is a wedge, not a box, so
+ * an optional second ring of vertices at max_z slants the sides along that
+ * plane.
  */
 class FootprintClearingPrism : public IClearingFrustum {
  public:
@@ -67,7 +71,10 @@ class FootprintClearingPrism : public IClearingFrustum {
      * - min_z (double): Inclusive lower height bound (meters).
      * - max_z (double): Inclusive upper height bound (meters).
      * - point1, point2, ... (array of 2 doubles): Polygon vertices as [x, y]
-     *   in the robot's base_footprint frame.
+     *   in the robot's base_footprint frame, taken at min_z.
+     * - top_point1, top_point2, ... (optional, array of 2 doubles): the same
+     *   vertices at max_z, in the same order and winding direction. Omit them
+     *   for vertical sides.
      *
      * @param nh The ROS NodeHandle to load parameters from.
      * @return The loaded config, or std::nullopt on error.
@@ -76,8 +83,9 @@ class FootprintClearingPrism : public IClearingFrustum {
 
     /**
      * @brief Validates the configuration.
-     * @return True if the config is valid (disabled, or has >= 3 points and
-     *         max_z > min_z).
+     * @return True if the config is valid (disabled, or has >= 3 points,
+     *         max_z > min_z, and a top ring that is either empty or the same
+     *         size as the bottom ring).
      */
     bool IsValid() const;
 
@@ -86,6 +94,7 @@ class FootprintClearingPrism : public IClearingFrustum {
     double min_z = 0.0;
     double max_z = 0.0;
     std::vector<Point> footprint_points;
+    std::vector<Point> top_footprint_points;
   };
 
   /**
@@ -102,10 +111,13 @@ class FootprintClearingPrism : public IClearingFrustum {
 
   /**
    * @brief Sets the polygon vertices for the clearing region.
-   * @param points The vertices (minimum 3 required).
-   * @return True on success, false if fewer than 3 points.
+   *
+   * Takes at least 3 vertices at min_z. @p top_points are the matching
+   * vertices at max_z, or empty for vertical sides; when given they must
+   * match @p points in count and winding direction.
    */
-  bool SetFootprint(const std::vector<Point>& points);
+  bool SetFootprint(const std::vector<Point>& points,
+                    const std::vector<Point>& top_points = {});
 
   /**
    * @brief Sets the position of the prism in world coordinates.
@@ -134,19 +146,41 @@ class FootprintClearingPrism : public IClearingFrustum {
    */
   [[nodiscard]] bool IsInside(const openvdb::Vec3d& point) const override;
 
+  [[nodiscard]] bool HasSlantedSides() const;
+
   /**
    * @brief Publishes RViz markers showing the prism edges.
    */
   void PublishVisualization() const;
 
+  /**
+   * @brief The markers PublishVisualization() sends: the bottom ring, the top
+   *        ring and the sides between them. Empty when there is nothing to
+   *        draw.
+   */
+  [[nodiscard]] visualization_msgs::MarkerArray BuildVisualizationMarkers()
+      const;
+
  private:
   FootprintClearingPrism(const Config& config, ros::NodeHandle nh);
+
+  /**
+   * @brief Tests a point against the cross-section @p height_fraction of the
+   *        way from min_z (0) to max_z (1).
+   *
+   * Interpolates the vertices on the fly rather than building a boost polygon
+   * per call; the caller is the per-voxel clearing loop.
+   */
+  [[nodiscard]] bool IsInsideSlantedPrism(double x, double y,
+                                          double height_fraction) const;
 
   Config config_;
   Eigen::Vector3d position_ = Eigen::Vector3d::Zero();
   double yaw_ = 0.0;
   Polygon original_polygon_;
   Polygon current_polygon_;
+  Polygon original_top_polygon_;
+  Polygon current_top_polygon_;
 
   ros::NodeHandle nh_;
   ros::Publisher visualization_pub_;

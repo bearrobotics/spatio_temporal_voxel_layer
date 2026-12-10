@@ -158,8 +158,8 @@ class SpatioTemporalVoxelGrid {
       const int& decay_model, const double& voxel_decay, const bool& pub_voxels,
       std::unique_ptr<geometry::FootprintFrustum> safety_zone_frustum,
       std::unique_ptr<geometry::InterSensorDecayPrism> inter_sensor_decay_prism,
-      std::unique_ptr<geometry::FootprintClearingPrism>
-          front_blind_spot_clearing_prism,
+      std::vector<std::unique_ptr<geometry::FootprintClearingPrism>>
+          front_blind_spot_clearing_prisms,
       std::unique_ptr<DynamicObstacleTracker> dynamic_obstacle_tracker,
       std::unique_ptr<RobotMotionTracker> robot_motion_tracker,
       // Omitting it builds a generic-only table from voxel_decay.
@@ -383,6 +383,8 @@ class SpatioTemporalVoxelGrid {
   openvdb::Vec3d WorldToIndex(const openvdb::Vec3d& coord) const;
   openvdb::Vec3d IndexToWorld(const openvdb::Coord& coord) const;
 
+  [[nodiscard]] bool IsInsideFrontBlindSpot(const openvdb::Vec3d& point) const;
+
   struct LastReading {
     ros::Time time;
     std::string source_name;
@@ -412,8 +414,8 @@ class SpatioTemporalVoxelGrid {
   boost::mutex _grid_lock;
   std::unique_ptr<geometry::FootprintFrustum> _safety_zone_frustum;
   std::unique_ptr<geometry::InterSensorDecayPrism> _inter_sensor_decay_prism;
-  std::unique_ptr<geometry::FootprintClearingPrism>
-      _front_blind_spot_clearing_prism;
+  std::vector<std::unique_ptr<geometry::FootprintClearingPrism>>
+      _front_blind_spot_clearing_prisms;
   std::unique_ptr<DynamicObstacleTracker> _dynamic_obstacle_tracker;
   std::unique_ptr<RobotMotionTracker> _robot_motion_tracker;
   ros::NodeHandle _nh;

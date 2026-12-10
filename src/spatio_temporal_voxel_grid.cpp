@@ -137,8 +137,8 @@ SpatioTemporalVoxelGrid::SpatioTemporalVoxelGrid(
     const int& decay_model, const double& voxel_decay, const bool& pub_voxels,
     std::unique_ptr<geometry::FootprintFrustum> safety_zone_frustum,
     std::unique_ptr<geometry::InterSensorDecayPrism> inter_sensor_decay_prism,
-    std::unique_ptr<geometry::FootprintClearingPrism>
-        front_blind_spot_clearing_prism,
+    std::vector<std::unique_ptr<geometry::FootprintClearingPrism>>
+        front_blind_spot_clearing_prisms,
     std::unique_ptr<DynamicObstacleTracker> dynamic_obstacle_tracker,
     std::unique_ptr<RobotMotionTracker> robot_motion_tracker,
     std::optional<VoxelClassTable> class_table)
@@ -148,8 +148,8 @@ SpatioTemporalVoxelGrid::SpatioTemporalVoxelGrid(
       _pub_voxels(pub_voxels),
       _safety_zone_frustum(std::move(safety_zone_frustum)),
       _inter_sensor_decay_prism(std::move(inter_sensor_decay_prism)),
-      _front_blind_spot_clearing_prism(
-          std::move(front_blind_spot_clearing_prism)),
+      _front_blind_spot_clearing_prisms(
+          std::move(front_blind_spot_clearing_prisms)),
       _dynamic_obstacle_tracker(std::move(dynamic_obstacle_tracker)),
       _robot_motion_tracker(std::move(robot_motion_tracker)),
       _class_table(class_table
@@ -277,11 +277,12 @@ void SpatioTemporalVoxelGrid::ClearFrustums(
     _inter_sensor_decay_prism->TransformModel();
     _inter_sensor_decay_prism->PublishVisualization();
   }
-  if (_front_blind_spot_clearing_prism) {
-    _front_blind_spot_clearing_prism->SetPosition(robot_position);
-    _front_blind_spot_clearing_prism->SetOrientation(robot_orientation);
-    _front_blind_spot_clearing_prism->TransformModel();
-    _front_blind_spot_clearing_prism->PublishVisualization();
+  for (const std::unique_ptr<geometry::FootprintClearingPrism>& prism :
+       _front_blind_spot_clearing_prisms) {
+    prism->SetPosition(robot_position);
+    prism->SetOrientation(robot_orientation);
+    prism->TransformModel();
+    prism->PublishVisualization();
   }
 
   _grid_points->clear();
@@ -488,8 +489,7 @@ void SpatioTemporalVoxelGrid::TemporalClearAndGenerateCostmap(
     }
 
     if (!cleared_point && policy.cleared_by_front_blind_spot &&
-        _front_blind_spot_clearing_prism &&
-        _front_blind_spot_clearing_prism->IsInside(pose_world)) {
+        IsInsideFrontBlindSpot(pose_world)) {
       frustum_cycle = true;
       cleared_point = true;
       if (!this->ClearGridPoint(pt_index, value_accessor, class_accessor)) {
@@ -585,8 +585,7 @@ std::optional<openvdb::Vec3d> SpatioTemporalVoxelGrid::CheckBox(
     // Convert the index back to world space for output
     openvdb::Vec3d active_voxel_in_box =
         transform.indexToWorld(iter.getCoord());
-    if (_front_blind_spot_clearing_prism &&
-        _front_blind_spot_clearing_prism->IsInside(active_voxel_in_box)) {
+    if (IsInsideFrontBlindSpot(active_voxel_in_box)) {
       continue;
     }
     if (IsPointInLastSensorFrustums(active_voxel_in_box)) {
@@ -1176,6 +1175,19 @@ openvdb::Vec3d SpatioTemporalVoxelGrid::WorldToIndex(
 {
   // Applies inverse tranform stored in getTransform.
   return _grid->worldToIndex(vec);
+}
+
+/*****************************************************************************/
+bool SpatioTemporalVoxelGrid::IsInsideFrontBlindSpot(
+    const openvdb::Vec3d& point) const
+/*****************************************************************************/
+{
+  return std::any_of(
+      _front_blind_spot_clearing_prisms.begin(),
+      _front_blind_spot_clearing_prisms.end(),
+      [&point](const std::unique_ptr<geometry::FootprintClearingPrism>& prism) {
+        return prism->IsInside(point);
+      });
 }
 
 /*****************************************************************************/

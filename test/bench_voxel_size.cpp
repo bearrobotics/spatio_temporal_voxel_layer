@@ -258,7 +258,8 @@ std::unique_ptr<SpatioTemporalVoxelGrid> MakeServiQGrid(double voxel_size,
       static_cast<float>(voxel_size), 0.0, volume_grid::LINEAR, kVoxelDecay,
       /*pub_voxels=*/true, test_utils::MakeMockFootprintFrustum(),
       InterSensorDecayPrism::Create(inter_sensor, nh),
-      FootprintClearingPrism::Create(MakePrismConfig(0.0, 0.32, 0.2), nh),
+      test_utils::AsPrismList(
+          FootprintClearingPrism::Create(MakePrismConfig(0.0, 0.32, 0.2), nh)),
       test_utils::MakeMockDynamicObstacleTracker(),
       test_utils::MakeMockRobotMotionTracker());
   grid->SetRobotPose(0, 0, 0);

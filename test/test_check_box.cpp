@@ -37,6 +37,7 @@
 
 namespace {
 
+using spatio_temporal_voxel_layer::test_utils::AsPrismList;
 using spatio_temporal_voxel_layer::test_utils::kVoxelSize;
 using spatio_temporal_voxel_layer::test_utils::MakeMockDynamicObstacleTracker;
 using spatio_temporal_voxel_layer::test_utils::MakeMockFootprintFrustum;
@@ -277,7 +278,7 @@ TEST_F(CheckBoxTest, FrontBlindSpotClearingPrismClearsStaleVoxel) {
       spatio_temporal_voxel_layer::test_utils::kVoxelDecay,
       spatio_temporal_voxel_layer::test_utils::kPubVoxels,
       MakeMockFootprintFrustum(), MakeMockInterSensorDecayPrism(),
-      MakeFrontBlindSpotClearingPrism(prism_nh),
+      AsPrismList(MakeFrontBlindSpotClearingPrism(prism_nh)),
       MakeMockDynamicObstacleTracker(), MakeMockRobotMotionTracker());
 
   geometry_msgs::Point stale_obstacle = MakePoint(0.3, 0.0, 0.95);

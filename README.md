@@ -151,11 +151,23 @@ rgbd_obstacle_layer:
     publish_visualization: true  # publish prism edges for RViz debugging
     min_z: 0.4                   # meters, inclusive lower clearing bound
     max_z: 1.2                   # meters, inclusive upper clearing bound
-    point1: [0.0, 0.2]          # polygon points in base_footprint
+    point1: [0.0, 0.2]          # polygon points in base_footprint, at min_z
     point2: [0.32, 0.2]
     point3: [0.32, -0.2]
     point4: [0.0, -0.2]
+    top_point1: [0.0, 0.2]       # optional ring at max_z; same count and
+    top_point2: [0.42, 0.2]      # winding as the one above. Omit for
+    top_point3: [0.42, -0.2]     # vertical sides.
+    top_point4: [0.0, -0.2]
 ```
+A blind spot that one prism cannot follow can use several: the first keeps the
+unsuffixed name above and the rest are `front_blind_spot_clearing_prism2`,
+`front_blind_spot_clearing_prism3`, and so on. They must be numbered
+consecutively from 2 (the unsuffixed block is the first prism, so there is no
+`prism1`), written unpadded (`prism2`, not `prism02`) and no longer than three
+digits, and every block needs an `enable` key; the layer refuses to start
+otherwise. The same goes for the vertex keys of each ring: `point1`, `point2`,
+... unpadded and without gaps.
 More configuration samples are included in the example folder, including a 3D lidar one.
 
 ### local/global_costmap_params.yaml

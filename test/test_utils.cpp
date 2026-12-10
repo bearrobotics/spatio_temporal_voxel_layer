@@ -91,6 +91,15 @@ MakeMockInterSensorDecayPrism() {
   return nullptr;
 }
 
+std::vector<std::unique_ptr<geometry::FootprintClearingPrism>> AsPrismList(
+    std::unique_ptr<geometry::FootprintClearingPrism> prism) {
+  std::vector<std::unique_ptr<geometry::FootprintClearingPrism>> prisms;
+  if (prism) {
+    prisms.push_back(std::move(prism));
+  }
+  return prisms;
+}
+
 std::unique_ptr<volume_grid::SpatioTemporalVoxelGrid> MakeTestGrid(
     std::unique_ptr<geometry::InterSensorDecayPrism> inter_sensor_decay_prism,
     std::unique_ptr<geometry::FootprintClearingPrism>
@@ -99,7 +108,7 @@ std::unique_ptr<volume_grid::SpatioTemporalVoxelGrid> MakeTestGrid(
   return std::make_unique<volume_grid::SpatioTemporalVoxelGrid>(
       kVoxelSize, kBackgroundValue, kDecayModel, kVoxelDecay, kPubVoxels,
       MakeMockFootprintFrustum(), std::move(inter_sensor_decay_prism),
-      std::move(front_blind_spot_clearing_prism),
+      AsPrismList(std::move(front_blind_spot_clearing_prism)),
       MakeMockDynamicObstacleTracker(), MakeMockRobotMotionTracker());
 }
 

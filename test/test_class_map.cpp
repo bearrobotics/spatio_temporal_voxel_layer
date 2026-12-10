@@ -153,7 +153,8 @@ std::unique_ptr<TestableGrid> MakeGrid(const VoxelClassTable& class_table) {
       test_utils::kVoxelSize, test_utils::kBackgroundValue, volume_grid::LINEAR,
       /*voxel_decay=*/kLongDecaySeconds, /*pub_voxels=*/false,
       test_utils::MakeMockFootprintFrustum(),
-      test_utils::MakeMockInterSensorDecayPrism(), /*front_blind_spot=*/nullptr,
+      test_utils::MakeMockInterSensorDecayPrism(),
+      /*front_blind_spot=*/test_utils::AsPrismList(),
       test_utils::MakeMockDynamicObstacleTracker(),
       test_utils::MakeMockRobotMotionTracker(),
       std::optional<VoxelClassTable>(class_table));

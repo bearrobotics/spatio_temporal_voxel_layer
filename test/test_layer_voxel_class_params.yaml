@@ -376,6 +376,80 @@ small_class_map_window:
   <<: *class_map_publisher
   class_map_window_width_m: 4.0
 
+prism_numbering_gap:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism4:
+    enable: false
+
+prism_without_enable:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism2:
+    min_z: 0.4
+    max_z: 1.2
+
+# One of each: a prism that loads, one that is off, and two non-prism keys.
+prism_list:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: true
+    publish_visualization: true
+    min_z: 0.4
+    max_z: 1.2
+    point1: [0.0, 0.2]
+    point2: [0.3, 0.2]
+    point3: [0.3, -0.2]
+    point4: [0.0, -0.2]
+  front_blind_spot_clearing_prism2:
+    enable: false
+  front_blind_spot_clearing_prismfoo:
+    enable: false
+  front_blind_spot_clearing_prism_note: "not a namespace"
+
+prism_index_below_two:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism1:
+    enable: false
+
+prism_as_scalar:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism2: false
+
+prism_index_zero:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism0:
+    enable: false
+
+prism_zero_padded:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism02:
+    enable: false
+
+prism_index_out_of_range:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism1234:
+    enable: false
+
+prism_zero_padded_long:
+  <<: *layer_defaults
+  front_blind_spot_clearing_prism:
+    enable: false
+  front_blind_spot_clearing_prism0002:
+    enable: false
+
 zero_class_map_window:
   <<: *layer_defaults
   class_map_window_width_m: 0.0

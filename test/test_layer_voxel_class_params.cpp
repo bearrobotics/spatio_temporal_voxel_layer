@@ -356,6 +356,17 @@ class LayerVoxelClassParamsTest : public ::testing::Test {
     return last_class_map_;
   }
 
+  // The markers can reach the callback queue after updateMap returns, so one
+  // drain of the queue can miss them.
+  visualization_msgs::MarkerArray::ConstPtr UpdateAndTakeFootprintMarkers() {
+    last_footprint_markers_.reset();
+    layered_costmap_.updateMap(0.0, 0.0, 0.0);
+    while (!last_footprint_markers_) {
+      ros::getGlobalCallbackQueue()->callAvailable(ros::WallDuration(0.01));
+    }
+    return last_footprint_markers_;
+  }
+
   ros::NodeHandle parent_nh_;
   costmap_2d::LayeredCostmap layered_costmap_;
   ros::Publisher frame_publisher_;
@@ -797,13 +808,11 @@ TEST_F(LayerVoxelClassParamsTest, KeptBoxPublishesItsFootprintOutline) {
   ASSERT_EQ(footprint_marker_subscriber_.getNumPublishers(), 1u);
   PublishMovingObject(kHitX, kHitY);
 
-  layered_costmap_.updateMap(0.0, 0.0, 0.0);
-  DrainCallbackQueue();
+  const visualization_msgs::MarkerArray::ConstPtr markers =
+      UpdateAndTakeFootprintMarkers();
 
-  ASSERT_TRUE(last_footprint_markers_);
-  ASSERT_EQ(last_footprint_markers_->markers.size(), 2u);
-  const visualization_msgs::Marker& outline =
-      last_footprint_markers_->markers[1];
+  ASSERT_EQ(markers->markers.size(), 2u);
+  const visualization_msgs::Marker& outline = markers->markers[1];
   EXPECT_EQ(outline.header.frame_id, kGlobalFrame);
   // Four edges of one box, two points each.
   EXPECT_EQ(outline.points.size(), 8u);

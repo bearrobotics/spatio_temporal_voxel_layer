@@ -136,16 +136,17 @@ class MeasurementBufferTest : public ::testing::Test {
       bool marking, bool clearing, VoxelClass voxel_class,
       const std::string& source_name = kSourceName,
       double observation_keep_time = 0.0,
-      const std::string& sensor_frame = kSensorFrame) {
+      const std::string& sensor_frame = kSensorFrame,
+      double min_obstacle_range = 0.0) {
     // Zero keep time and rate: keep only the latest cloud, never check
     // staleness.
     return std::make_unique<buffer::MeasurementBuffer>(
         "/unused/points", source_name, observation_keep_time,
-        /*expected_update_rate=*/0.0, /*obstacle_range=*/5.0, tf_buffer_,
-        kGlobalFrame, sensor_frame, /*tf_tolerance=*/0.1,
-        /*decay_acceleration=*/0.0, marking, clearing, voxel_class,
-        kSourceIndex, MakeHitStreakPolicy(), test_utils::kVoxelSize,
-        std::make_unique<PassthroughFilter>(),
+        /*expected_update_rate=*/0.0, /*obstacle_range=*/5.0,
+        min_obstacle_range, tf_buffer_, kGlobalFrame, sensor_frame,
+        /*tf_tolerance=*/0.1, /*decay_acceleration=*/0.0, marking, clearing,
+        voxel_class, kSourceIndex, MakeHitStreakPolicy(),
+        test_utils::kVoxelSize, std::make_unique<PassthroughFilter>(),
         /*enabled=*/true, /*clear_buffer_after_reading=*/false,
         FrustumFactoryFactory::FrustumFactory{});
   }
@@ -192,6 +193,22 @@ TEST_F(MeasurementBufferTest, ReadingCarriesTheSourceVoxelClass) {
   EXPECT_FALSE(readings[0]._clearing);
   EXPECT_DOUBLE_EQ(readings[0]._origin.x, kSensorX);
   EXPECT_DOUBLE_EQ(readings[0]._origin.y, kSensorY);
+}
+
+// The grid, not the buffer, applies the minimum range, so the reading must
+// carry it.
+TEST_F(MeasurementBufferTest, ReadingCarriesTheSourceMinObstacleRange) {
+  constexpr double kMinObstacleRange = 0.6;
+  std::unique_ptr<buffer::MeasurementBuffer> buffer = MakeBuffer(
+      /*marking=*/true, /*clearing=*/false, VoxelClass::kGeneric, kSourceName,
+      /*observation_keep_time=*/0.0, kSensorFrame, kMinObstacleRange);
+
+  buffer->BufferROSCloud(MakeSensorCloud({MakePoint(0.5, 0.0, 0.1)}));
+
+  const std::vector<observation::MeasurementReading> readings =
+      MarkingReadingsOf(*buffer);
+  ASSERT_EQ(readings.size(), 1u);
+  EXPECT_DOUBLE_EQ(readings[0]._min_obstacle_range_in_m, kMinObstacleRange);
 }
 
 // Two sources can share a sensor frame, so the reading must carry the source.

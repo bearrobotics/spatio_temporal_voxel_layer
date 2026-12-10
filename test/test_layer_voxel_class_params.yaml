@@ -472,3 +472,41 @@ string_publish_class_map:
     vehicle:
       <<: *vehicle_class_map
       publish_class_map: "true"
+
+negative_min_obstacle_range:
+  <<: *layer_defaults
+  camera_source:
+    <<: *source_defaults
+    min_obstacle_range: -1.0
+
+nan_min_obstacle_range:
+  <<: *layer_defaults
+  camera_source:
+    <<: *source_defaults
+    min_obstacle_range: .nan
+
+min_obstacle_range_at_obstacle_range:
+  <<: *layer_defaults
+  camera_source:
+    <<: *source_defaults
+    obstacle_range: 2.0
+    min_obstacle_range: 2.0
+
+string_min_obstacle_range:
+  <<: *layer_defaults
+  camera_source:
+    <<: *source_defaults
+    min_obstacle_range: "near"
+
+layer_level_min_obstacle_range:
+  <<: *layer_defaults
+  min_obstacle_range: 0.6
+
+clearing_only_min_obstacle_range:
+  <<: *layer_defaults
+  observation_sources: "camera_source clearing_source"
+  clearing_source:
+    <<: *source_defaults
+    topic: /unused/clearing_points
+    marking: false
+    min_obstacle_range: 0.6

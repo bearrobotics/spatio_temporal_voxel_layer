@@ -662,6 +662,15 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
   }
 
   const std::string tf_prefix = tf::getPrefixParam(prefix_nh);
+  // A layer-level obstacle_range reaches every source, because searchParam
+  // walks up the namespace; min_obstacle_range is read per source only.
+  if (nh.hasParam("min_obstacle_range")) {
+    ROS_FATAL_STREAM(nh.getNamespace()
+                     << "/min_obstacle_range governs nothing; the gate is per "
+                        "source, so set it under each of: "
+                     << topics_string << ".");
+    std::terminate();
+  }
   std::stringstream ss(topics_string);
   std::string source;
 
@@ -733,6 +742,25 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
     if (source_node.searchParam("obstacle_range", obstacle_range_param_name)) {
       source_node.getParam(obstacle_range_param_name, obstacle_range);
     }
+    const std::optional<double> configured_min_obstacle_range =
+        LoadStrictOptionalParam<double>(source_node, "min_obstacle_range");
+    const double min_obstacle_range =
+        configured_min_obstacle_range.value_or(0.0);
+    if (!marking) {
+      if (configured_min_obstacle_range.has_value()) {
+        ROS_WARN_STREAM("Source '"
+                        << source
+                        << "': min_obstacle_range is set on a clearing-only "
+                           "source, where it has no effect.");
+      }
+    } else if (!std::isfinite(min_obstacle_range) || min_obstacle_range < 0.0 ||
+               min_obstacle_range >= obstacle_range) {
+      ROS_FATAL_STREAM("Source '" << source << "': min_obstacle_range "
+                                  << min_obstacle_range
+                                  << " must be >= 0 and below obstacle_range "
+                                  << obstacle_range << ".");
+      std::terminate();
+    }
 
     // A clearing source only clears voxels of its own class.
     const std::string voxel_class_str =
@@ -779,10 +807,10 @@ void SpatioTemporalVoxelLayer::onInitialize(void)
     _observation_buffers.push_back(boost::shared_ptr<buffer::MeasurementBuffer>(
         new buffer::MeasurementBuffer(
             topic, source, observation_keep_time, expected_update_rate,
-            obstacle_range, tf_buffer_, _global_frame, sensor_frame,
-            transform_tolerance, decay_acceleration, marking, clearing,
-            *voxel_class, source_index, hit_streak_policy, _voxel_size,
-            std::move(filter), enabled, clear_after_reading,
+            obstacle_range, min_obstacle_range, tf_buffer_, _global_frame,
+            sensor_frame, transform_tolerance, decay_acceleration, marking,
+            clearing, *voxel_class, source_index, hit_streak_policy,
+            _voxel_size, std::move(filter), enabled, clear_after_reading,
             frustrum_factory)));
 
     // Add buffer to marking observation buffers

@@ -66,6 +66,30 @@ class MarkSnappingTest : public ::testing::Test {
   std::unique_ptr<volume_grid::SpatioTemporalVoxelGrid> grid_;
 };
 
+TEST_F(MarkSnappingTest, MinObstacleRangeGatesMarking) {
+  const geometry_msgs::Point inside = MakePoint(0.32, 0.0, 0.0);
+  const geometry_msgs::Point beyond = MakePoint(1.02, 0.0, 0.0);
+  observation::MeasurementReading reading;
+  reading._cloud = boost::make_shared<sensor_msgs::PointCloud2>(
+      MakePointCloud({inside, beyond}));
+  reading._origin = MakePoint(0.0, 0.0, 0.0);
+  reading._marking = true;
+  reading._clearing = false;
+  reading._obstacle_range_in_m = 100.0;
+  reading._min_obstacle_range_in_m = 0.6;
+  reading._decay_acceleration = 0.0;
+
+  grid_->Mark({reading});
+
+  EXPECT_TRUE(grid_->GetVoxelsAtXY(inside.x, inside.y, kVoxelSize).empty());
+  EXPECT_EQ(grid_->GetVoxelsAtXY(beyond.x, beyond.y, kVoxelSize).size(), 1u);
+
+  reading._min_obstacle_range_in_m = 0.0;
+  grid_->Mark({reading});
+
+  EXPECT_EQ(grid_->GetVoxelsAtXY(inside.x, inside.y, kVoxelSize).size(), 1u);
+}
+
 // A negative coordinate must snap down to the voxel that contains it (floor),
 // not toward zero. With kVoxelSize 0.05, z=-0.12 falls in voxel index -3, whose
 // center is -0.125. The snap is per-axis: a positive Y must not suppress it.

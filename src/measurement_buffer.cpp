@@ -80,10 +80,10 @@ namespace buffer {
 MeasurementBuffer::MeasurementBuffer(
     const std::string& topic_name, const std::string& source_name,
     const double& observation_keep_time, const double& expected_update_rate,
-    const double& obstacle_range, tf2_ros::Buffer& tf,
-    const std::string& global_frame, const std::string& sensor_frame,
-    const double& tf_tolerance, const double& decay_acceleration,
-    const bool& marking, const bool& clearing,
+    const double& obstacle_range, const double& min_obstacle_range,
+    tf2_ros::Buffer& tf, const std::string& global_frame,
+    const std::string& sensor_frame, const double& tf_tolerance,
+    const double& decay_acceleration, const bool& marking, const bool& clearing,
     volume_grid::VoxelClass voxel_class, std::size_t source_index,
     observation::HitStreakPolicy hit_streak_policy, double voxel_size,
     std::unique_ptr<spatio_temporal_voxel_layer::Filter> filter,
@@ -99,6 +99,7 @@ MeasurementBuffer::MeasurementBuffer(
       _topic_name(topic_name),
       _source_name(source_name),
       _obstacle_range(obstacle_range),
+      _min_obstacle_range(min_obstacle_range),
       _tf_tolerance(tf_tolerance),
       _decay_acceleration(decay_acceleration),
       _marking(marking),
@@ -155,6 +156,7 @@ void MeasurementBuffer::BufferROSCloud(const sensor_msgs::PointCloud2& cloud)
 
     _observation_list.front()._orientation = global_pose.pose.orientation;
     _observation_list.front()._obstacle_range_in_m = _obstacle_range;
+    _observation_list.front()._min_obstacle_range_in_m = _min_obstacle_range;
     _observation_list.front()._decay_acceleration = _decay_acceleration;
     _observation_list.front()._clearing = _clearing;
     _observation_list.front()._marking = _marking;

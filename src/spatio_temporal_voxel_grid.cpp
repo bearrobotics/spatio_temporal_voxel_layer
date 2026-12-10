@@ -712,14 +712,16 @@ void SpatioTemporalVoxelGrid::operator()(
 
   // A point this close to the sensor origin is invalid.
   constexpr double kMinMarkingDistance = 0.01;  // meters
+  const double min_mark_range =
+      std::max(kMinMarkingDistance, obs._min_obstacle_range_in_m);
+  const double min_mark_range_2 = min_mark_range * min_mark_range;
 
   for (iter_x, iter_y, iter_z; iter_x != iter_x.end();
        ++iter_x, ++iter_y, ++iter_z) {
     float distance_2 = (*iter_x - obs._origin.x) * (*iter_x - obs._origin.x) +
                        (*iter_y - obs._origin.y) * (*iter_y - obs._origin.y) +
                        (*iter_z - obs._origin.z) * (*iter_z - obs._origin.z);
-    if (distance_2 > mark_range_2 ||
-        distance_2 < kMinMarkingDistance * kMinMarkingDistance) {
+    if (distance_2 > mark_range_2 || distance_2 < min_mark_range_2) {
       continue;
     }
 

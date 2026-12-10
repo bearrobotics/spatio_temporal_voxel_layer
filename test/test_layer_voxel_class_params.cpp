@@ -68,6 +68,15 @@ constexpr char kCliffWithoutStoreAtZLayer[] = "cliff_without_store_at_z";
 constexpr char kNanStoreAtZLayer[] = "nan_store_at_z";
 constexpr char kStringStoreAtZLayer[] = "string_store_at_z";
 constexpr char kStaleConfirmationBlockLayer[] = "stale_confirmation_block";
+constexpr char kNegativeMinObstacleRangeLayer[] = "negative_min_obstacle_range";
+constexpr char kNanMinObstacleRangeLayer[] = "nan_min_obstacle_range";
+constexpr char kMinObstacleRangeAtObstacleRangeLayer[] =
+    "min_obstacle_range_at_obstacle_range";
+constexpr char kStringMinObstacleRangeLayer[] = "string_min_obstacle_range";
+constexpr char kLayerLevelMinObstacleRangeLayer[] =
+    "layer_level_min_obstacle_range";
+constexpr char kClearingOnlyMinObstacleRangeLayer[] =
+    "clearing_only_min_obstacle_range";
 constexpr char kGatedSourceWithoutHitStreakLayer[] =
     "gated_source_without_hit_streak";
 constexpr char kZeroMissesToBreakLayer[] = "zero_misses_to_break";
@@ -84,6 +93,8 @@ constexpr char kZeroSecondsToBreakLayer[] = "zero_seconds_to_break";
 constexpr char kStringSecondsToBreakLayer[] = "string_seconds_to_break";
 constexpr char kNanSecondsToBreakLayer[] = "nan_seconds_to_break";
 constexpr char kUnusedHitStreakWarning[] = "hit_streak is unused";
+constexpr char kClearingOnlyMinRangeWarning[] =
+    "min_obstacle_range is set on a clearing-only";
 // The layer advertises under <param namespace>/<layer name>.
 constexpr char kCliffVoxelTopic[] =
     "/stvl_layer_params_test/classified/cliff_voxel_grid";
@@ -1049,6 +1060,60 @@ TEST_F(LayerVoxelClassParamsTest, MapChangeResetRedrawsTheWholeLayer) {
   EXPECT_TRUE(LastUpdateRedrewTheWholeMap())
       << "a reset must hand the whole cleared area back to the master costmap";
   EXPECT_TRUE(layer->isCurrent());
+}
+
+TEST_F(LayerVoxelClassParamsTest, MinObstacleRangeOnAClearingOnlySourceStarts) {
+  ExpectInitializedAndEmpty(
+      InitializeLayer(kClearingOnlyMinObstacleRangeLayer));
+}
+
+TEST_F(LayerVoxelClassParamsTest, MinObstacleRangeOnAClearingOnlySourceWarns) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_EXIT(
+      {
+        InitializeLayer(kClearingOnlyMinObstacleRangeLayer);
+        std::_Exit(ros::ok() ? EXIT_SUCCESS : EXIT_FAILURE);
+      },
+      ::testing::ExitedWithCode(EXIT_SUCCESS), kClearingOnlyMinRangeWarning);
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       LayerLevelMinObstacleRangeTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kLayerLevelMinObstacleRangeLayer),
+               "governs nothing");
+}
+
+TEST_F(LayerVoxelClassParamsTest, NegativeMinObstacleRangeTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kNegativeMinObstacleRangeLayer),
+               "must be >= 0 and below obstacle_range");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       NonFiniteMinObstacleRangeTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kNanMinObstacleRangeLayer),
+               "must be >= 0 and below obstacle_range");
+}
+
+TEST_F(LayerVoxelClassParamsTest,
+       MinObstacleRangeAtObstacleRangeTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kMinObstacleRangeAtObstacleRangeLayer),
+               "must be >= 0 and below obstacle_range");
+}
+
+TEST_F(LayerVoxelClassParamsTest, MistypedMinObstacleRangeTerminatesAtStartup) {
+  ::testing::GTEST_FLAG(death_test_style) = "threadsafe";
+
+  EXPECT_DEATH(InitializeLayer(kStringMinObstacleRangeLayer),
+               "min_obstacle_range must be a number, got .*near");
 }
 
 }  // namespace

@@ -126,6 +126,7 @@ rgbd_obstacle_layer:
     topic: camera1/depth/points
     marking: true
     clearing: false
+    min_obstacle_range: 0.0      #default 0, meters; points closer to the sensor are not marked
     min_obstacle_height: 0.3     #default 0, meters
     max_obstacle_height: 2.0     #defaule 3, meters
     expected_update_rate: 0.0    #default 0, if not updating at this rate at least, remove from buffer

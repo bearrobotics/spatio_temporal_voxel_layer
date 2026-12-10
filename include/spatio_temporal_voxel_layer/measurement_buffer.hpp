@@ -111,12 +111,13 @@ class MeasurementBuffer {
   MeasurementBuffer(
       const std::string& topic_name, const std::string& source_name,
       const double& observation_keep_time, const double& expected_update_rate,
-      const double& obstacle_range, tf2_ros::Buffer& tf,
-      const std::string& global_frame, const std::string& sensor_frame,
-      const double& tf_tolerance, const double& decay_acceleration,
-      const bool& marking, const bool& clearing,
-      volume_grid::VoxelClass voxel_class, std::size_t source_index,
-      observation::HitStreakPolicy hit_streak_policy, double voxel_size,
+      const double& obstacle_range, const double& min_obstacle_range,
+      tf2_ros::Buffer& tf, const std::string& global_frame,
+      const std::string& sensor_frame, const double& tf_tolerance,
+      const double& decay_acceleration, const bool& marking,
+      const bool& clearing, volume_grid::VoxelClass voxel_class,
+      std::size_t source_index, observation::HitStreakPolicy hit_streak_policy,
+      double voxel_size,
       std::unique_ptr<spatio_temporal_voxel_layer::Filter> filter,
       const bool& enabled, const bool& clear_buffer_after_reading,
       FrustumFactoryFactory::FrustumFactory frustrum_factory);
@@ -156,7 +157,7 @@ class MeasurementBuffer {
   ros::Time _last_updated;
   std::string _global_frame, _topic_name, _source_name, _sensor_frame;
   std::list<observation::MeasurementReading> _observation_list;
-  double _obstacle_range, _tf_tolerance;
+  double _obstacle_range, _min_obstacle_range, _tf_tolerance;
   double _decay_acceleration, _voxel_size;
   volume_grid::VoxelClass _voxel_class;
   std::size_t _source_index;

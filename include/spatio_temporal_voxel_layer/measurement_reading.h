@@ -133,6 +133,7 @@ struct MeasurementReading {
         _source_name(obs._source_name),
         _cloud(new sensor_msgs::PointCloud2(*(obs._cloud))),
         _obstacle_range_in_m(obs._obstacle_range_in_m),
+        _min_obstacle_range_in_m(obs._min_obstacle_range_in_m),
         _marking(obs._marking),
         _clearing(obs._clearing),
         _orientation(obs._orientation),
@@ -149,6 +150,8 @@ struct MeasurementReading {
   geometry_msgs::Quaternion _orientation;
   sensor_msgs::PointCloud2::Ptr _cloud;
   double _obstacle_range_in_m;
+  // Points closer than this to the sensor origin are not marked.
+  double _min_obstacle_range_in_m = 0.0;
   double _marking;
   double _clearing;
   double _decay_acceleration;

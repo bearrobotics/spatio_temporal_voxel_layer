@@ -455,6 +455,7 @@ cc_ros_test(
         "//third_party/ros:cc_sensor_msgs",
         "//third_party/ros:roscpp",
         "@gtests//:gtest",
+        "@openvdb",
         "@ros_geometry2//:tf2_ros",
     ],
 )

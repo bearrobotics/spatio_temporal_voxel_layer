@@ -137,18 +137,19 @@ class MeasurementBufferTest : public ::testing::Test {
       const std::string& source_name = kSourceName,
       double observation_keep_time = 0.0,
       const std::string& sensor_frame = kSensorFrame,
-      double min_obstacle_range = 0.0) {
+      double min_obstacle_range = 0.0, double expected_update_rate = 0.0,
+      FrustumFactoryFactory::FrustumFactory frustum_factory = {}) {
     // Zero keep time and rate: keep only the latest cloud, never check
     // staleness.
     return std::make_unique<buffer::MeasurementBuffer>(
         "/unused/points", source_name, observation_keep_time,
-        /*expected_update_rate=*/0.0, /*obstacle_range=*/5.0,
-        min_obstacle_range, tf_buffer_, kGlobalFrame, sensor_frame,
+        expected_update_rate, /*obstacle_range=*/5.0, min_obstacle_range,
+        tf_buffer_, kGlobalFrame, sensor_frame,
         /*tf_tolerance=*/0.1, /*decay_acceleration=*/0.0, marking, clearing,
         voxel_class, kSourceIndex, MakeHitStreakPolicy(),
         test_utils::kVoxelSize, std::make_unique<PassthroughFilter>(),
         /*enabled=*/true, /*clear_buffer_after_reading=*/false,
-        FrustumFactoryFactory::FrustumFactory{});
+        frustum_factory);
   }
 
   static sensor_msgs::PointCloud2 MakeSensorCloud(
@@ -342,6 +343,82 @@ TEST_F(MeasurementBufferTest, ACloudOlderThanItsTfDataIsDroppedWithoutWaiting) {
       << "the stale cloud must be dropped, leaving the earlier one";
   EXPECT_EQ(tf_buffer_.longest_timeout(), ros::Duration(0.0))
       << "no TF lookup may wait, or every callback queued behind it waits too";
+}
+
+// Sources that only clear skip the points, but not the bookkeeping.
+TEST_F(MeasurementBufferTest, AClearingOnlyReadingCarriesTheCloudStamp) {
+  std::unique_ptr<buffer::MeasurementBuffer> buffer =
+      MakeBuffer(/*marking=*/false, /*clearing=*/true, VoxelClass::kGeneric);
+
+  buffer->BufferROSCloud(MakeSensorCloud({MakePoint(0.5, 0.0, 0.1)}));
+
+  const std::vector<observation::MeasurementReading> readings =
+      ClearingReadingsOf(*buffer);
+  ASSERT_EQ(readings.size(), 1u);
+  EXPECT_EQ(readings[0]._cloud->header.stamp, kCloudStamp);
+  EXPECT_TRUE(readings[0]._cloud->data.empty());
+}
+
+TEST_F(MeasurementBufferTest, AClearingOnlyReadingLastsItsKeepTimeAndNoLonger) {
+  std::unique_ptr<buffer::MeasurementBuffer> buffer =
+      MakeBuffer(/*marking=*/false, /*clearing=*/true, VoxelClass::kGeneric,
+                 kSourceName, /*observation_keep_time=*/10.0);
+  // The keep time is measured from the wall clock, so stamps must be fresh.
+  const ros::Time now = ros::Time::now();
+
+  buffer->BufferROSCloud(
+      MakeSensorCloud({MakePoint(0.5, 0.0, 0.1)}, now - ros::Duration(60.0)));
+  EXPECT_TRUE(ClearingReadingsOf(*buffer).empty());
+  buffer->BufferROSCloud(MakeSensorCloud({MakePoint(0.5, 0.0, 0.1)}, now));
+  EXPECT_EQ(ClearingReadingsOf(*buffer).size(), 1u);
+}
+
+TEST_F(MeasurementBufferTest, AClearingOnlySourceIsCurrentWhenItsCloudArrives) {
+  std::unique_ptr<buffer::MeasurementBuffer> buffer =
+      MakeBuffer(/*marking=*/false, /*clearing=*/true, VoxelClass::kGeneric,
+                 kSourceName, /*observation_keep_time=*/0.0, kSensorFrame,
+                 /*min_obstacle_range=*/0.0, /*expected_update_rate=*/1.0);
+  ros::Duration(1.1).sleep();
+  ASSERT_FALSE(buffer->UpdatedAtExpectedRate());
+
+  buffer->BufferROSCloud(MakeSensorCloud({MakePoint(0.5, 0.0, 0.1)}));
+
+  EXPECT_TRUE(buffer->UpdatedAtExpectedRate());
+}
+
+// The blind spot check asks the grid what each source saw last. A clearing-only
+// source must move on with the camera, not stay at the first cloud's view.
+TEST_F(MeasurementBufferTest, TheGridFollowsAClearingOnlySourceThatMoves) {
+  ros::NodeHandle frustum_nh("/test_measurement_buffer/frustum");
+  for (const ros::Time& stamp : {kMovingTfStart, kMovingTfEnd}) {
+    geometry_msgs::TransformStamped moving_in_map;
+    moving_in_map.header.frame_id = kGlobalFrame;
+    moving_in_map.header.stamp = stamp;
+    moving_in_map.child_frame_id = kMovingSensorFrame;
+    moving_in_map.transform.translation.x =
+        stamp == kMovingTfStart ? 0.0 : 10.0;
+    moving_in_map.transform.rotation.w = 1.0;
+    tf_buffer_.setTransform(moving_in_map, "test");
+  }
+  std::unique_ptr<buffer::MeasurementBuffer> buffer = MakeBuffer(
+      /*marking=*/false, /*clearing=*/true, VoxelClass::kGeneric, kSourceName,
+      /*observation_keep_time=*/0.0, kMovingSensorFrame,
+      /*min_obstacle_range=*/0.0, /*expected_update_rate=*/0.0,
+      FrustumFactoryFactory::CreateFrustumFactory(frustum_nh));
+  const auto grid = test_utils::MakeTestGrid();
+  const openvdb::Vec3d ahead_of_the_start(0.0, 0.0, 1.0);
+  const openvdb::Vec3d ahead_of_the_end(10.0, 0.0, 1.0);
+
+  buffer->BufferROSCloud(MakeSensorCloud({}, kMovingTfStart));
+  grid->UpdateLastReadings(ClearingReadingsOf(*buffer).at(0));
+  ASSERT_TRUE(grid->IsPointInLastSensorFrustums(ahead_of_the_start));
+
+  buffer->BufferROSCloud(MakeSensorCloud({}, kMovingTfEnd));
+  grid->UpdateLastReadings(ClearingReadingsOf(*buffer).at(0));
+
+  EXPECT_FALSE(grid->IsPointInLastSensorFrustums(ahead_of_the_start))
+      << "the camera has moved away, so this spot is blind now";
+  EXPECT_TRUE(grid->IsPointInLastSensorFrustums(ahead_of_the_end));
 }
 
 }  // namespace

@@ -306,6 +306,44 @@ TEST(FootprintFrustumTest, TransformModelWithYaw) {
   EXPECT_TRUE(frustum->IsInside(inner_pt));
 }
 
+// The other footprints here look the same after a half turn, so only a zone on
+// one side of the robot shows which way it points.
+TEST(FootprintFrustumTest, ZoneAheadStaysAheadAtEveryHeading) {
+  constexpr double kDistance = 0.5;
+  constexpr double kRobotX = 3.0;
+  constexpr double kRobotY = -2.0;
+  Config config;
+  config.enable = true;
+  config.footprint_points = {Point(0.2, -0.3), Point(0.8, -0.3),
+                             Point(0.8, 0.3), Point(0.2, 0.3)};
+  ros::NodeHandle nh;
+  auto frustum = FootprintFrustum::Create(config, nh);
+  ASSERT_NE(frustum, nullptr);
+  geometry_msgs::Point pos;
+  pos.x = kRobotX;
+  pos.y = kRobotY;
+  pos.z = 0.0;
+
+  for (int heading_deg = -180; heading_deg <= 180; heading_deg += 15) {
+    const double yaw = heading_deg * M_PI / 180.0;
+    frustum->SetOrientation(YawToQuaternion(yaw));
+    frustum->SetPosition(pos);
+    frustum->TransformModel();
+
+    const double dx = kDistance * std::cos(yaw);
+    const double dy = kDistance * std::sin(yaw);
+    EXPECT_TRUE(
+        frustum->IsInside(openvdb::Vec3d(kRobotX + dx, kRobotY + dy, 0.0)))
+        << "ahead of the robot, heading " << heading_deg << " deg";
+    EXPECT_FALSE(
+        frustum->IsInside(openvdb::Vec3d(kRobotX - dx, kRobotY - dy, 0.0)))
+        << "behind the robot, heading " << heading_deg << " deg";
+    EXPECT_FALSE(
+        frustum->IsInside(openvdb::Vec3d(kRobotX - dy, kRobotY + dx, 0.0)))
+        << "left of the robot, heading " << heading_deg << " deg";
+  }
+}
+
 TEST(FootprintFrustumTest, TransformModelCombinedTranslationAndRotation) {
   Config config;
   config.enable = true;

@@ -27,6 +27,7 @@
 
 #include "bearlib/ros/param_loader.h"
 #include "ros/ros.h"
+#include "tf2/utils.h"
 namespace geometry {
 
 FootprintFrustum::FootprintFrustum(const Config& config, ros::NodeHandle nh)
@@ -155,13 +156,7 @@ void FootprintFrustum::SetPosition(const geometry_msgs::Point& origin) {
 }
 
 void FootprintFrustum::SetOrientation(const geometry_msgs::Quaternion& quat) {
-  _orientation = Eigen::Quaterniond(quat.w, quat.x, quat.y, quat.z);
-  _orientation.normalize();
-  Eigen::Matrix3d rotation_matrix = _orientation.toRotationMatrix();
-  Eigen::Vector3d euler_angles = rotation_matrix.eulerAngles(2, 1, 0);
-  _yaw = euler_angles[0];
-  _pitch = euler_angles[1];
-  _roll = euler_angles[2];
+  _yaw = tf2::getYaw(quat);
 }
 
 void FootprintFrustum::PublishVisualization() {

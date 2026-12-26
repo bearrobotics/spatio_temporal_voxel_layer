@@ -155,9 +155,6 @@ class FootprintFrustum : public Frustum {
   Config config_;
   Eigen::Vector3d _position;
   double _yaw;
-  double _pitch;
-  double _roll;
-  Eigen::Quaterniond _orientation;
   Polygon curr_safety_zone_polygon_;
   Polygon original_safety_zone_polygon_;
 

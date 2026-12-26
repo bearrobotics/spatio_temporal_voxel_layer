@@ -2,5 +2,14 @@
     <test test-name="test_measurement_buffer" pkg="spatio_temporal_voxel_layer"
           type="test_measurement_buffer"
           bazel="ROS/external/navigation/spatio_temporal_voxel_layer/test_measurement_buffer_runner"
-          time-limit="60" />
+          time-limit="60">
+        <rosparam command="load" ns="/test_measurement_buffer">
+            frustum:
+                type: 3d_camera
+                vertical_fov_angle: 1.0
+                horizontal_fov_angle: 1.2
+                min_z: 0.1
+                max_z: 5.0
+        </rosparam>
+    </test>
 </launch>

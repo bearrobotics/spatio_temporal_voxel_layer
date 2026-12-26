@@ -166,7 +166,11 @@ void MeasurementBuffer::BufferROSCloud(const sensor_msgs::PointCloud2& cloud)
     _observation_list.front()._frustrum_factory = _frustrum_factory;
 
     if (_clearing && !_marking) {
-      // no need to buffer points
+      // no need to buffer points, but the grid and the keep time go by the
+      // stamp, and this source is as up to date as one that marks
+      _observation_list.front()._cloud->header.stamp = cloud.header.stamp;
+      _last_updated = ros::Time::now();
+      RemoveStaleObservations();
       return;
     }
 
